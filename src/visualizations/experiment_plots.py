@@ -8,7 +8,7 @@ metric heatmaps, rankings, box plots, rank matrices, learning / imbalance
 curves, the HPO-effect bars and the cost/quality scatter (see ``__all__``).
 
 A plot helper saves a PDF only when the caller passes ``out_dir`` (the
-notebooks pass ``figures/<experiment>/...``), returning the saved path or
+notebooks pass an experiment-specific figure path), returning the saved path or
 ``None``. Any extension is normalised to ``.pdf``. The figure is also
 rendered inline -- a PNG pushed through ``IPython.display.Image`` via
 ``data_exploration._display_inline`` (no-op outside Jupyter) -- then closed
@@ -23,6 +23,7 @@ import logging
 import math
 import os
 import re
+import textwrap
 from functools import lru_cache
 from pathlib import Path
 
@@ -48,6 +49,8 @@ from src.methods.method_names import (
     display_name as _display_name,
     method_class as _method_class,
     method_class_color as _method_class_color,
+    FOUNDATION,
+    METHOD_DISPLAY_NAMES,
     METHOD_CLASS_COLORS,
     METHOD_CLASS_ORDER,
 )
@@ -524,12 +527,12 @@ def _annot_fontsize(n_cols: int) -> int:
 
 
 def _foundation_methods() -> set:
-    """Foundation-model names (for highlighting); empty set if unavailable."""
+    """Identify foundation models even when only the plotting dependencies are installed."""
     try:
         from src.methods.method_config import FOUNDATION_METHODS
         return set(FOUNDATION_METHODS)
-    except Exception:  # pragma: no cover -- keep plotting usable standalone
-        return set()
+    except ImportError:  # TALENT is optional for plotting downloaded results.
+        return {name for name in METHOD_DISPLAY_NAMES if _method_class(name) == FOUNDATION}
 
 
 def _color_foundation_ticks(ax, axis: str = "x") -> None:
@@ -848,7 +851,7 @@ def load_summary(
     # Notebook-level exclusions (notebooks/CONFIG_NOTEBOOKS.yaml): hide these
     # methods from every analysis notebook EXCEPT Experiment 0's pilot, which
     # must show everything that ran. The print keeps the omission visible in
-    # the notebook output (and thus in results/All_Results.md).
+    # the notebook output (and thus in output/All_Results.md).
     if exp != "experiment0" and "method" in df.columns:
         dropped = sorted(set(df["method"].astype(str)) & set(excluded_methods(task)))
         if dropped:
@@ -1013,7 +1016,7 @@ def selected_method_calibration_summary(
     Only the distributions are shown: their macro means (the former top row of
     bars) carry no information the boxes do not already convey, and the exact
     numbers are printed by :func:`calibration_summary_text` into
-    ``results/All_Results.md``.
+    ``output/All_Results.md``.
 
     Styling follows the project conventions: one colour per METHOD (same map as
     the decile curve and the sweep figures), observed vs predicted by
@@ -1487,11 +1490,10 @@ def per_dataset_calibration_grid(
                                  fontweight="bold",
                                  color="crimson" if method in _foundation_methods() else "black")
                 if c == 0:
-                    ax.set_ylabel(f"{_ds_name(dataset)}\nobserved {quantity} (%)",
-                                  fontsize=tick_fs, fontweight="bold")
-                if r == n_rows - 1:
-                    ax.set_xlabel(f"predicted {quantity} (%)", fontsize=tick_fs,
-                                  fontweight="bold")
+                    ax.set_ylabel(textwrap.fill(_ds_name(dataset), 18), fontsize=tick_fs,
+                                  rotation=0, ha="right", va="center", fontweight="bold")
+        fig.supylabel(f"Observed {quantity} (%)", fontsize=tick_fs, fontweight="bold", x=0.01)
+        fig.supxlabel(f"Predicted {quantity} (%)", fontsize=tick_fs, fontweight="bold", y=0.02)
         page_note = f" -- page {page} of {n_pages}" if n_pages > 1 else ""
         fig.suptitle(
             f"{task_name}: predicted versus actual per dataset{page_note}\n"
@@ -1502,7 +1504,7 @@ def per_dataset_calibration_grid(
         # Reserve a FIXED 0.62 in for the two-line suptitle. A fraction of the
         # figure height (the old 0.45/n_rows) asked tight_layout for margins it
         # could not satisfy on short pages, which it warned about and ignored.
-        fig.tight_layout(rect=(0, 0, 1, 1 - 0.62 / fig.get_figheight()))
+        fig.tight_layout(rect=(0.025, 0.28 / fig.get_figheight(), 1, 1 - 0.62 / fig.get_figheight()))
         stem = f"{task}_per_dataset_calibration"
         if n_pages > 1:
             stem = f"{stem}_p{page}"
@@ -1689,12 +1691,11 @@ def per_dataset_prediction_density(
                                  fontweight="bold",
                                  color="crimson" if method in _foundation_methods() else "black")
                 if c == 0:
-                    label = (f"{_ds_name(dataset)}\nactual outcome" if is_binary
-                             else f"{_ds_name(dataset)}\nactual {quantity} (%)")
-                    ax.set_ylabel(label, fontsize=tick_fs, fontweight="bold")
-                if r == n_rows - 1:
-                    ax.set_xlabel(f"predicted {quantity} (%)", fontsize=tick_fs,
-                                  fontweight="bold")
+                    ax.set_ylabel(textwrap.fill(_ds_name(dataset), 18), fontsize=tick_fs,
+                                  rotation=0, ha="right", va="center", fontweight="bold")
+        ylabel = "Actual outcome" if is_binary else f"Actual {quantity} (%)"
+        fig.supylabel(ylabel, fontsize=tick_fs, fontweight="bold", x=0.01)
+        fig.supxlabel(f"Predicted {quantity} (%)", fontsize=tick_fs, fontweight="bold", y=0.02)
         page_note = f" -- page {page} of {n_pages}" if n_pages > 1 else ""
         detail = ("density of the predicted probability for defaulters vs non-defaulters"
                   if is_binary else
@@ -1706,7 +1707,7 @@ def per_dataset_prediction_density(
         # Reserve a FIXED 0.62 in for the two-line suptitle. A fraction of the
         # figure height (the old 0.45/n_rows) asked tight_layout for margins it
         # could not satisfy on short pages, which it warned about and ignored.
-        fig.tight_layout(rect=(0, 0, 1, 1 - 0.62 / fig.get_figheight()))
+        fig.tight_layout(rect=(0.025, 0.28 / fig.get_figheight(), 1, 1 - 0.62 / fig.get_figheight()))
         stem = f"{task}_per_dataset_prediction_density"
         if n_pages > 1:
             stem = f"{stem}_p{page}"
@@ -2750,63 +2751,6 @@ def runtime_performance_scatter(
                    edgecolor="black", linewidth=EDGE_LW, zorder=3)
     ax.margins(x=0.22, y=0.18)  # whitespace around the cloud for the labels
 
-    # Label ONLY the notable methods, then de-overlap with a small force pass in
-    # PIXEL space: each label is repelled from EVERY point (so a name never sits
-    # on top of a dot/star) AND from every other label, then joined to its own
-    # dot with a thin leader line. Robust to dense clusters such as tabicl_v2 and
-    # tabpfn_v2.5 sitting at near-identical cost/quality.
-    fig.canvas.draw()
-    lab = agg[agg["method"].isin(notable)]
-    lab = lab[lab["time"] > 0]
-    if len(lab):
-        items = [(r.time, r.perf, _display_name(r.method), r.method in fnd) for r in lab.itertuples()]
-        fs = NOTE_FS
-        all_px = ax.transData.transform(agg[["time", "perf"]].to_numpy(float))
-        pos = ax.transData.transform(np.array([(t, p) for t, p, _, _ in items], float))
-        pos[:, 1] += 24.0                       # start each label above its dot
-        boxes = np.array([[max(len(t), 3) * 0.62 * fs, 1.45 * fs] for _, _, t, _ in items])
-        bb = ax.get_window_extent()
-        for _ in range(150):
-            moved = False
-            for i in range(len(items)):
-                wi, hi = boxes[i]
-                fx = fy = 0.0
-                for jj in range(len(items)):              # repel from other labels
-                    if jj == i:
-                        continue
-                    dx, dy = pos[i, 0] - pos[jj, 0], pos[i, 1] - pos[jj, 1]
-                    ox = (wi + boxes[jj, 0]) / 2 + 4 - abs(dx)
-                    oy = (hi + boxes[jj, 1]) / 2 + 3 - abs(dy)
-                    if ox > 0 and oy > 0:
-                        if oy <= ox:
-                            fy += np.copysign(oy, dy if dy else 1.0)
-                        else:
-                            fx += np.copysign(ox, dx if dx else 1.0)
-                for px, py in all_px:                     # repel from every point
-                    dx, dy = pos[i, 0] - px, pos[i, 1] - py
-                    ox = wi / 2 + 10 - abs(dx)
-                    oy = hi / 2 + 10 - abs(dy)
-                    if ox > 0 and oy > 0:
-                        if oy <= ox:
-                            fy += np.copysign(oy, dy if dy else 1.0)
-                        else:
-                            fx += np.copysign(ox, dx if dx else 1.0)
-                if fx or fy:
-                    pos[i, 0] = min(max(pos[i, 0] + 0.5 * fx, bb.x0 + wi / 2), bb.x1 - wi / 2)
-                    pos[i, 1] = min(max(pos[i, 1] + 0.5 * fy, bb.y0 + hi / 2), bb.y1 - hi / 2)
-                    moved = True
-            if not moved:
-                break
-        inv = ax.transData.inverted()
-        for (x, y, t, is_f), p in zip(items, pos):
-            xt, yt = inv.transform(p)
-            ax.annotate(
-                t, xy=(x, y), xytext=(xt, yt), textcoords="data",
-                ha="center", va="center", fontsize=fs,
-                color="crimson" if is_f else "black",
-                fontweight="bold" if is_f else "normal",
-                arrowprops=dict(arrowstyle="-", color="0.55", lw=0.6),
-            )
     ax.grid(True, which="both", alpha=0.25)
     pm = _pretty_metric(metric)
     _with_hpo = bool(hpo_methods)
@@ -2823,8 +2767,42 @@ def runtime_performance_scatter(
                markeredgecolor="black", markersize=14, label="foundation model"),
         Line2D([0], [0], marker="o", color="w", markerfacecolor="#1f77b4",
                markeredgecolor="black", markersize=10, label="other"),
-    ], loc="best", fontsize=LEGEND_FS)
+    ], loc="upper right", fontsize=LEGEND_FS)
     plt.tight_layout()
+    # Pick the closest free text rectangle in display coordinates. Measured
+    # glyph extents account for long names and bold foundation-model labels.
+    from matplotlib.font_manager import FontProperties
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    area = ax.get_window_extent(renderer)
+    data = agg.loc[agg["time"] > 0]
+    points = ax.transData.transform(data[["time", "perf"]].to_numpy())
+    occupied = [(x - 8, y - 8, x + 8, y + 8) for x, y in points]
+    occupied.append(tuple(ax.get_legend().get_window_extent(renderer).extents))
+    for row in data.loc[data["method"].isin(notable)].itertuples():
+        name = _display_name(row.method)
+        weight = "bold" if row.method in fnd else "normal"
+        prop = FontProperties(size=NOTE_FS, weight=weight)
+        width, height, _ = renderer.get_text_width_height_descent(name, prop, ismath=False)
+        half_w, half_h = width / 2 + 4, max(height, renderer.points_to_pixels(NOTE_FS)) / 2 + 3
+        xs, ys = np.meshgrid(np.arange(area.x0 + half_w, area.x1 - half_w, 5),
+                             np.arange(area.y0 + half_h, area.y1 - half_h, 5))
+        valid = np.ones(xs.shape, dtype=bool)
+        for left, bottom, right, top in occupied:
+            valid &= ((xs + half_w <= left) | (xs - half_w >= right)
+                      | (ys + half_h <= bottom) | (ys - half_h >= top))
+        if not valid.any():
+            continue
+        point = (row.time, row.perf)
+        px, py = ax.transData.transform(point)
+        distance = (xs - px) ** 2 + (ys - py) ** 2
+        slot = np.argmin(np.where(valid, distance, np.inf))
+        x, y = xs.flat[slot], ys.flat[slot]
+        occupied.append((x - half_w, y - half_h, x + half_w, y + half_h))
+        ax.annotate(name, xy=point, xytext=ax.transData.inverted().transform((x, y)),
+                    ha="center", va="center", fontproperties=prop,
+                    color="crimson" if row.method in fnd else "black",
+                    arrowprops=dict(arrowstyle="-", color="0.55", lw=0.6))
     return _save(fig, out_dir, f"{task_name.lower()}_cost_quality_{metric.lower()}")
 
 
@@ -3056,6 +3034,56 @@ def foundation_vs_baseline_imbalance_trend(
         out_dir,
         f"{task_name.lower()}_{fnd_method}_vs_{base_method}_imbalancetrend_{metric.lower()}",
     )
+
+
+def paired_foundation_gains(df: pd.DataFrame, metric: str, *, expected_folds: int) -> pd.DataFrame:
+    """Return one mean within-fold difference from CatBoost per dataset and model."""
+    scores = df.pivot(index=["dataset", "fold_id"], columns="method",
+                      values=f"metric.{metric}").replace([np.inf, -np.inf], np.nan)
+    methods = sorted(set(scores.columns) & _foundation_methods(), key=_display_name)
+    comparator = scores.reindex(columns=["catboost"])["catboost"]
+    differences = scores[methods].sub(comparator, axis="index")
+    grouped = differences.groupby(level="dataset")
+    valid = grouped.count().eq(expected_folds)
+    # Exclude mismatched folds even if two longer series share exactly N valid pairs.
+    valid &= scores[methods].groupby(level="dataset").count().eq(expected_folds)
+    valid = valid.mul(comparator.groupby(level="dataset").count().eq(expected_folds), axis=0)
+    gains = grouped.mean().where(valid)
+    return gains.reindex(_ds_sorted(gains.index)).rename(index=_ds_name, columns=_display_name)
+
+
+def plot_paired_foundation_gains(gains: pd.DataFrame, metric: str, *, task: str,
+                                 out_dir: Path | None = None) -> Path | None:
+    """Show dataset variation and the median paired gain without imputing missing results."""
+    fig, ax = plt.subplots(figsize=(7.2, max(2.8, 1.4 + 0.34 * len(gains.columns))),
+                           layout="constrained")
+    positions = np.arange(len(gains.columns))
+    offsets = np.linspace(-0.20, 0.20, len(gains.index))
+    labels = []
+    for y, method in zip(positions, gains.columns, strict=True):
+        series = gains[method]
+        observed = series.notna()
+        values = series[observed]
+        ax.scatter(values, y + offsets[observed], s=21, alpha=0.7,
+                   color=METHOD_CLASS_COLORS[FOUNDATION], linewidths=0)
+        if not values.empty:
+            ax.plot(values.median(), y, marker="D", markersize=5, color="black")
+        labels.append(f"{method}  ({len(values)}/{len(series)})")
+    ax.set_yticks(positions, labels, fontsize=9)
+    ax.tick_params(axis="x", labelsize=9)
+    if labels:
+        ax.set_ylim(len(labels) - 0.5, -0.5)
+    if gains.empty or not gains.notna().any().any():
+        ax.text(0.5, 0.5, "No complete model–CatBoost pairs",
+                transform=ax.transAxes, ha="center", fontsize=10)
+    ax.axvline(0, color="0.35", linewidth=1, linestyle="--", zorder=0)
+    ax.set_xlabel(f"{_pretty_metric(metric)} difference from CatBoost", fontsize=11)
+    ax.grid(axis="y", visible=False)
+    ax.plot([], [], "o", color=METHOD_CLASS_COLORS[FOUNDATION], markersize=4, label="Dataset")
+    ax.plot([], [], "D", color="black", markersize=4, label="Median across paired datasets")
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2,
+              fontsize=9, frameon=False)
+    return _save(fig, out_dir, f"{task}_paired_foundation_gains_{metric.lower()}")
 
 
 def foundation_vs_baseline_scatter(
@@ -3302,7 +3330,7 @@ def calibration_summary_text(
 ) -> str:
     """Printed counterpart of the WHOLE calibration analysis.
 
-    ``run_notebooks`` harvests stdout into ``results/All_Results.md``, so this
+    ``run_notebooks`` harvests stdout into ``output/All_Results.md``, so this
     is what makes the calibration figures' numbers available as text. It covers
     every calibration figure:
 
@@ -3502,6 +3530,8 @@ __all__ = [
     "load_summary",
     "excluded_methods",
     "champion_methods",
+    "paired_foundation_gains",
+    "plot_paired_foundation_gains",
     "calibration_bias_table",
     "selected_method_calibration_summary",
     "calibration_decile_curve",

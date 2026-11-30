@@ -49,7 +49,9 @@ import seaborn as sns
 # anonymised; order is public-alphabetical then proprietary). Never build a
 # dataset label or sort datasets by slug here -- use these helpers.
 from src.data.dataset_names import (  # noqa: E402
+    canonical_slug,
     display_name as _ds_name,
+    registry,
     sort_key as _ds_sort_key,
 )
 
@@ -659,7 +661,9 @@ def plot_correlation_heatmap(
         return None
     if N is None or N.shape[1] < 2:
         return None
-    cols = info.get("numerical_cols") or [f"num_{i}" for i in range(N.shape[1])]
+    entry = registry().get(canonical_slug(dataset))
+    cols = info.get("numerical_cols") if entry and not entry.proprietary else None
+    cols = cols or [f"Feature {i + 1}" for i in range(N.shape[1])]
     df = pd.DataFrame(N, columns=cols)
     corr = df.corr().fillna(0)
     fig, ax = plt.subplots(figsize=figsize)

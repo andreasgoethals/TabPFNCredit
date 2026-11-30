@@ -3,7 +3,7 @@
 # ============================================================
 # Controls which methods' RESULTS the analysis notebooks show. This file only
 # affects the notebooks (figures, statistics, printed summaries) -- it never
-# changes what the experiments RUN (that is scripts/*/config/CONFIG_METHOD.yaml)
+# changes what the experiments RUN (that is config/experiment*/methods.yaml)
 # and it never deletes anything from disk.
 #
 # exclude   -- methods DROPPED from every analysis notebook EXCEPT Experiment0
@@ -20,7 +20,7 @@
 #              notebooks. The `exclude` list still applies on top (an excluded
 #              method cannot be a champion).
 #
-# Method names are TALENT's canonical keys, exactly as in CONFIG_METHOD.yaml.
+# Method names are TALENT's canonical keys, exactly as in methods.yaml.
 
 exclude:
   pd: [tabfm]                # e.g. [tabfm] to hide a method from every PD analysis notebook

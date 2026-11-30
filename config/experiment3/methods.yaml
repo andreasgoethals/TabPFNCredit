@@ -1,13 +1,5 @@
-# ============================================================
-# CONFIG_METHOD.yaml -- EXPERIMENT 3 (class-imbalance sweep)
-# ============================================================
-# Per your request this experiment is narrowed to the same five methods
-# as Experiment 2:
-#   - tabpfn_v3 / tabicl_v2 -- newest foundation models
-#   - xgboost / catboost   -- gradient-boosting baselines
-#   - LogReg               -- linear baseline
-# LGD methods are all disabled (Experiment 3 is PD-only).
-# ============================================================
+# Compare two pretrained models with two boosting baselines and a linear baseline.
+# The imbalance sweep evaluates PD only.
 
 methods:
   pd:

@@ -102,7 +102,7 @@ def test_no_undefined_names(nb_path: Path, tmp_path: Path):
 #  A report section must deliver what its title promises
 # ---------------------------------------------------------------------------
 #
-# The printed report is what reaches results/All_Results.md, so a section titled
+# The printed report is what reaches output/All_Results.md, so a section titled
 # "... Bayesian ROPE" that prints no ROPE block makes the paper unauditable. That
 # happened: statistical_report only emitted the block when `focus=` named >= 2
 # methods, and no notebook passed it.

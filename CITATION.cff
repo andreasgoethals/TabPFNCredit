@@ -1,8 +1,6 @@
-# Citation File Format -- https://citation-file-format.github.io/
-# GitHub renders a "Cite this repository" button from this file.
 cff-version: 1.2.0
-message: "If you use this software, please cite it as below."
-title: "TabPFNCredit: a tabular foundation-model benchmark for credit-risk modelling"
+message: "Please cite the accompanying paper when reporting results from this benchmark."
+title: "TabPFNCredit: benchmarking tabular foundation models for probability of default and loss given default"
 type: software
 authors:
   - family-names: Goethals
@@ -12,7 +10,7 @@ authors:
     orcid: "https://orcid.org/0009-0001-5203-1306"
 repository-code: "https://github.com/andreasgoethals/TabPFNCredit"
 license: MIT
-version: 0.3.0          # keep in sync with pyproject.toml [project] version
+version: 0.3.0
 date-released: 2026-09-18
 keywords:
   - credit-risk
@@ -21,7 +19,6 @@ keywords:
   - benchmark
   - machine-learning
 
-# The accompanying paper. Citation tools prefer this over the software entry above.
 preferred-citation:
   type: article
   title: "Tabular Foundation Models for Credit Risk Prediction: A Dedicated Review and Empirical Comparison"
@@ -55,9 +52,9 @@ preferred-citation:
       given-names: Wouter
   year: 2026
   doi: "10.48550/arXiv.2605.18147"
-  url: "https://arxiv.org/abs/2605.18147"
+  url: "https://arxiv.org/abs/2605.18147v3"
   identifiers:
     - type: other
       value: "arXiv:2605.18147"
       description: "arXiv preprint"
-  notes: "Preprint; under review at the European Journal of Operational Research."
+  notes: "Preprint, version 3 (23 October 2026)."

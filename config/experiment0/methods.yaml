@@ -1,11 +1,4 @@
-# ============================================================
-# CONFIG_METHOD.yaml
-# ============================================================
-# This configuration file controls which models are included in the experiments for both PD (classification) and LGD (regression) tasks.
-# - Set each method to true to include it in the benchmark.
-# - Set to false to exclude it.
-# This configuration file uses TALENT's canonical model names.
-# ============================================================
+# Historical pilot roster. The revision preflight selects its roster from experiment1/paper_methods.yaml.
 
 methods:
 

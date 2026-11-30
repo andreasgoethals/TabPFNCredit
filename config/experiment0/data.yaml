@@ -1,22 +1,7 @@
-# ============================================================
-# CONFIG_DATA.yaml
-# ============================================================
-# This configuration file defines:
-#   1. How datasets are split into train/validation/test sets
-#   2. Where the PD and LGD data folders are located (relative paths)
-#   3. Which Probability of Default (PD) and Loss Given Default (LGD)
-#      datasets should be included in the experiment
-#
-# NOTE:
-# - All paths are relative to the repository root.
-# - Toggle datasets on/off with `true` or `false`.
-# - The task type (PD, LGD, BOTH) will be automatically inferred
-#   based on which datasets are enabled below.
-# ============================================================
+# Dataset selection and fold settings. Relative input paths resolve from the project root.
 
-# ------------------------------------------------------------
-# Split configuration
-# ------------------------------------------------------------
+# The revision preflight sets a 256-row cap and two folds.
+
 split:
   test_size: 0.2      # Fraction of full data reserved for testing, only used if CV splits = 1
   val_size: 0.2       # Fraction of train data used for validation
@@ -38,9 +23,7 @@ paths:
 # Probability of Default (PD) datasets
 # ------------------------------------------------------------
 dataset_pd:
-  # Selection is by row count, never by name: several datasets are proprietary
-  # and their identifiers cannot appear in a published file. `min_rows: 0` means
-  # "every PD dataset found under paths.pd_dir".
+  # Select all available PD datasets and verify the expected count.
   min_rows: 0
   expect_datasets: 14
 
@@ -48,7 +31,5 @@ dataset_pd:
 # Loss Given Default (LGD) datasets
 # ------------------------------------------------------------
 dataset_lgd:
-  # Same rule as dataset_pd above: `min_rows: 0` selects every LGD dataset found
-  # under paths.lgd_dir.
   min_rows: 0
   expect_datasets: 7

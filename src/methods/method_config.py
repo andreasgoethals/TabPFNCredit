@@ -43,7 +43,7 @@ from TALENT.model.method_registry import (
 
 # Canonical figure labels (TALENT-free module). Re-exported here so the standard
 # display name for a registry key is discoverable next to the registry itself.
-from src.methods.method_names import METHOD_DISPLAY_NAMES, display_name
+from src.methods.method_names import FOUNDATION, METHOD_DISPLAY_NAMES, display_name, method_class
 
 MethodSet = Set[str]
 
@@ -172,12 +172,6 @@ HPO_METHODS: MethodSet = derive_method_set(supports_hpo=True)
 # Foundation models = in-context learners with bounded context, unified
 # with the well-known foundation family names so users can still filter
 # by "is it a foundation model".
-_FOUNDATION_NAMES = {
-    "tabpfn", "tabpfn_v2", "tabpfn_v2_5", "tabpfn_v3", "tabpfn_real",
-    "seldon", "seldon_mini", "exaone_tabular", "causilo", "inpriora", "kumo_tabular",
-    "tabldm", "mitra_v2", "limix_v2", "limix_v2_1016", "tabdpt_v1_3", "tabpfn_v3_5",
-    "tabicl", "tabicl_v2", "mitra", "limix", "tabdpt", "tabfm", "hyperfast", "tabptm",
-}
 # A train_row_limit normally means "in-context learner with a bounded context",
 # hence the inference below. Methods in _CAPACITY_ROW_CAPS carry one purely
 # because they are slow, so they must be excluded: without this, capping tangos
@@ -185,7 +179,7 @@ _FOUNDATION_NAMES = {
 # statistic.
 FOUNDATION_METHODS: MethodSet = {
     name for name in METHOD_REGISTRY
-    if name in _FOUNDATION_NAMES
+    if method_class(name) == FOUNDATION
     or (METHOD_REGISTRY[name].train_row_limit is not None
         and name not in _CAPACITY_ROW_CAPS)
 }

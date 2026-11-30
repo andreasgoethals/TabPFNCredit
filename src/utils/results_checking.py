@@ -26,6 +26,7 @@ project storage that the OOD file browser cannot).
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from dataclasses import dataclass, field
@@ -51,7 +52,8 @@ _CONSTANT_BASELINES = {"dummy"}
 #  Expected combinations (the source of truth: the experiment's YAML config)
 # ============================================================================
 
-def expected_points(experiment: str, *, paper_methods: bool = False) -> Tuple[set, int]:
+def expected_points(experiment: str, *, paper_methods: bool = False,
+                    revision_preflight: bool | None = None) -> tuple[set, int]:
     """Return ``(expected_combos, cv_splits)`` from the experiment's config.
 
     ``expected_combos`` is a set of ``(task, dataset, name)`` where ``name`` is
@@ -64,7 +66,7 @@ def expected_points(experiment: str, *, paper_methods: bool = False) -> Tuple[se
     from src.utils.cli import _build_task_list, _sweep_points
     from src.utils.config_reader import load_config
 
-    config = load_config(experiment, paper_methods=paper_methods)
+    config = load_config(experiment, paper_methods=paper_methods, revision_preflight=revision_preflight)
     cv = int((config.get("split") or {}).get("cv_splits", 5))
     exp = experiment.lower()
     expected: set = set()
@@ -77,6 +79,33 @@ def expected_points(experiment: str, *, paper_methods: bool = False) -> Tuple[se
 def base_method(name: str) -> str:
     """Strip the sweep/HPO suffix: ``xgboost__row20000`` -> ``xgboost``."""
     return name.split("__", 1)[0]
+
+
+def _expected_for_tree(experiment: str, base: Path) -> tuple[set, int]:
+    manifest_path = base / "revision_sources.json"
+    if not manifest_path.is_file():
+        archived = base.parent.name == "archive"
+        return expected_points(experiment, paper_methods=archived,
+                               revision_preflight=False if archived else None)
+    manifest = json.loads(manifest_path.read_bytes())
+    exp = experiment.lower()
+    if "policy" not in manifest:
+        # The original overlay format retained the paper roster and recorded
+        # individual additions and replacements without a complete revision plan.
+        points, cv = expected_points(experiment, paper_methods=True, revision_preflight=False)
+        for relative in manifest.get("added_cells", []):
+            exp_name, task, dataset, filename = Path(relative).parts
+            if exp_name == exp:
+                points.add((task, dataset, Path(filename).stem))
+        return points, cv
+    rule = manifest["policy"][exp]
+    default, methods = rule["source"], rule.get("methods", {})
+    expected = set()
+    for source in sorted({default, *methods.values()}):
+        points, cv = expected_points(experiment, paper_methods=source == "archive",
+                                     revision_preflight=source == "new")
+        expected.update(p for p in points if methods.get(base_method(p[2]), default) == source)
+    return expected, cv
 
 
 def sweep_axis(name: str) -> Optional[Tuple[str, float]]:
@@ -243,7 +272,7 @@ def audit_experiment(experiment: str, results_root: Optional[Path | str] = None)
     exp = experiment.lower()
 
     try:
-        expected, cv = expected_points(experiment, paper_methods=base.parent.name == "archive")
+        expected, cv = _expected_for_tree(experiment, base)
     except Exception as exc:  # config missing or datasets not visible
         print(f"[warn] could not compute expected combos for {experiment}: {exc}")
         expected, cv = set(), 5
@@ -260,7 +289,6 @@ def audit_experiment(experiment: str, results_root: Optional[Path | str] = None)
                 continue  # summaries/ etc.
             task, dataset, method_file = parts
             name = method_file[:-5]
-            import json
             try:
                 payload = json.loads(jp.read_text())
             except Exception:
@@ -393,7 +421,8 @@ def plot_coverage_heatmap(audit: Audit, task: str, ax=None):
         import matplotlib.pyplot as _p
         _, ax = _p.subplots(figsize=(max(6, 0.7 * mat.shape[1] + 3),
                                      max(4, 0.4 * mat.shape[0] + 2)))
-    data = mat.astype(float)
+    from src.methods.method_names import display_name
+    data = mat.astype(float).rename(index=_ds_display_name, columns=display_name)
     if sns is not None:
         sns.heatmap(data, annot=True, fmt=".2f", vmin=0, vmax=1,
                     cmap="RdYlGn", cbar_kws={"label": "fraction complete"},
@@ -569,10 +598,23 @@ def evaluation_set_mismatches(
     return pd.DataFrame(rows)
 
 
+def show_audit_figure(fig, stem: str, figures_dir: Path | None = None) -> None:
+    """Show an audit figure and optionally publish it through the report PDF exporter."""
+    if fig is None:
+        return
+    if figures_dir is None:
+        import matplotlib.pyplot as plt
+        plt.show()
+    else:
+        from src.visualizations.experiment_plots import _save
+        _save(fig, figures_dir, stem)
+
+
 def run_full_audit(
     experiments: Sequence[str] = ("Experiment0", "Experiment1", "Experiment2", "Experiment3"),
     results_root: Optional[Path | str] = None,
     show_plots: bool = True,
+    figures_dir: Path | None = None,
 ) -> Dict[str, Audit]:
     """Audit several experiments, print the headline tables, and draw plots.
 
@@ -622,24 +664,23 @@ def run_full_audit(
 
         if show_plots:
             try:
-                import matplotlib.pyplot as plt
+                prefix = f"audit_{exp.lower()}"
                 for task in ("pd", "lgd"):
                     fig = plot_coverage_heatmap(audit, task)
-                    if fig is not None:
-                        plt.show()
+                    show_audit_figure(fig, f"{prefix}_{task}_coverage", figures_dir)
                 fig = plot_fold_completeness(audit)
-                if fig is not None:
-                    plt.show()
+                show_audit_figure(fig, f"{prefix}_folds", figures_dir)
                 metric = "AUC" if any(t == "pd" for (t, _d, _n) in audit.present) else "R2"
                 fig = plot_metric_distributions(audit, metric)
-                if fig is not None:
-                    plt.show()
+                show_audit_figure(fig, f"{prefix}_{metric.lower()}_distribution", figures_dir)
                 if exp.lower() in ("experiment2", "experiment3"):
                     for task in ("pd", "lgd"):
-                        fig = plot_sweep_curves(audit, task, metric="AUC" if task == "pd" else "R2")
-                        if fig is not None:
-                            plt.show()
+                        metric = "AUC" if task == "pd" else "R2"
+                        fig = plot_sweep_curves(audit, task, metric=metric)
+                        show_audit_figure(fig, f"{prefix}_{task}_sweep", figures_dir)
             except Exception as exc:
+                if figures_dir is not None:
+                    raise
                 print(f"[warn] plotting skipped: {exc}")
         print()
     return out
@@ -650,5 +691,5 @@ __all__ = [
     "metric_anomalies", "coverage_matrix",
     "plot_coverage_heatmap", "plot_fold_completeness",
     "plot_metric_distributions", "plot_sweep_curves",
-    "evaluation_set_mismatches", "run_full_audit",
+    "evaluation_set_mismatches", "show_audit_figure", "run_full_audit",
 ]

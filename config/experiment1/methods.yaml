@@ -1,6 +1,6 @@
 # Experiment 1 foundation-model revision. Archived TabFM results cover both tasks.
 # PD lists classifiers. LGD lists regressors. Set both entries to run both tasks.
-# PAPER_METHODS.yaml records the original benchmark roster.
+# paper_methods.yaml records the original benchmark roster.
 methods:
   pd:
     amformer: false

@@ -2,20 +2,17 @@
 
 Layout
 ------
-Base layout::
+Experiment 0 and 1 store fold metrics alongside predictions, for example::
 
-    results/<experiment>/<task>/<dataset>/<method>.json
-    results/<experiment>/<task>/<dataset>/<method>.npz
+    output/experiment1/results/pd/0001.gmsc/xgboost.json
+    output/experiment1/results/pd/0001.gmsc/xgboost.npz
+    output/experiment1/results/pd/0001.gmsc/xgboost__HPO.json
+    output/experiment1/results/pd/0001.gmsc/xgboost__HPO.npz
 
-For experiments that sweep an extra axis (Experiment 1 sweeps HPO mode,
-Experiment 2 sweeps ``row_limit``, Experiment 3 sweeps
-``minority_proportion``), the sweep point is appended to the method
-name with ``__`` so every sweep point still gets its own pair::
-
-    results/experiment1/pd/0001.gmsc/xgboost.json            # NO_HPO
-    results/experiment1/pd/0001.gmsc/xgboost__HPO.json       # HPO
-    results/experiment2/pd/<dataset>/tabpfn_v3__row20000.json
-    results/experiment3/pd/<dataset>/tabicl_v2__min0p1500.json
+Experiment 2 and 3 pack sweep points inside method JSON files or job-specific
+shards. A point keeps its row-budget or minority-fraction suffix, for example
+``tabpfn_v3__row20000``. Readers also accept archived result directories
+with the layout ``<base>/<experiment>/<task>/<dataset>/``.
 
 Use :func:`build_method_name` to construct the right suffix.
 

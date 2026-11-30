@@ -566,6 +566,10 @@ def pama_fold_level(
 
     Returns a DataFrame with ``wins``, ``n_folds`` and ``PAMA_%`` per method.
     """
+    return _pama_table(_fold_winners(per_fold_df, metric, higher_is_better))
+
+
+def _fold_winners(per_fold_df: pd.DataFrame, metric: str, higher_is_better: bool) -> pd.DataFrame:
     col = next((c for c in (f"metric.{metric}", metric) if c in per_fold_df.columns), None)
     if col is None:
         raise KeyError(f"No fold-level column for {metric!r}")
@@ -575,14 +579,16 @@ def pama_fold_level(
     if piv.empty:
         raise ValueError("No complete (dataset, fold) observations across all methods")
     best = piv.max(axis=1) if higher_is_better else piv.min(axis=1)
-    is_top = piv.eq(best, axis=0)
-    wins = is_top.sum(axis=0)
-    out = pd.DataFrame({
+    return piv.eq(best, axis=0)
+
+
+def _pama_table(winners: pd.DataFrame) -> pd.DataFrame:
+    wins = winners.sum(axis=0)
+    return pd.DataFrame({
         "wins": wins.astype(int),
-        "n_folds": len(piv),
-        "PAMA_%": 100.0 * wins / len(piv),
+        "n_folds": len(winners),
+        "PAMA_%": 100.0 * wins / len(winners),
     }).sort_values("PAMA_%", ascending=False)
-    return out
 
 
 # ============================================================================
@@ -714,11 +720,9 @@ def plot_cd_diagram(
     y_bottom = label_top - half * row_h
     margin = max(0.28 * span, 3.0)           # x room for the labels
 
-    # More compact horizontally so the diagram fits a paper column/page
-    # (was 1.7*span+8). The rank axis is simply drawn on a narrower canvas;
-    # labels still grow outward onto their own rows so nothing overlaps.
-    fig_w = max(9.0, 1.1 * span + 6)
-    fig_h = max(3.4, 1.0 + n_cl * 0.26 + half * 0.45)
+    # Keep labels legible at page width as the number of ranks grows.
+    fig_w = 9.5
+    fig_h = min(11.0, max(3.4, 1.0 + n_cl * 0.26 + half * 0.45))
     fig, ax = plt.subplots(figsize=(fig_w, fig_h))
     ax.set_xlim(lo - margin, hi + margin)
     ax.set_ylim(y_bottom - 0.3, axis_y + 1.25)
@@ -728,7 +732,8 @@ def plot_cd_diagram(
     ax.plot([lo, hi], [axis_y, axis_y], c="black", lw=1.4)
     for t in range(lo, hi + 1):
         ax.plot([t, t], [axis_y, axis_y + 0.12], c="black", lw=1.2)
-        ax.text(t, axis_y + 0.18, str(t), ha="center", va="bottom", fontsize=TICK_FS)
+        if span <= 10 or t in (lo, hi) or (t % 5 == 0 and lo + 1 < t < hi - 1):
+            ax.text(t, axis_y + 0.18, str(t), ha="center", va="bottom", fontsize=TICK_FS)
         if t < hi:  # minor half-ticks
             ax.plot([t + 0.5, t + 0.5], [axis_y, axis_y + 0.06], c="black", lw=0.8)
 
@@ -897,7 +902,8 @@ def plot_pama_bars(
     only methods that win on at least that many (dataset, fold) observations --
     ``min_wins=1`` shows every winner, ``min_wins=2`` drops the one-off winners.
     Optionally highlights foundation models and prints their collective share."""
-    full = pama_fold_level(per_fold_df, metric, higher_is_better=higher_is_better)
+    winners = _fold_winners(per_fold_df, metric, higher_is_better)
+    full = _pama_table(winners)
     n_folds = int(full["n_folds"].iloc[0]) if len(full) else 0
     t = full[full["wins"] >= max(min_wins, 1)]
     if t.empty:
@@ -931,10 +937,8 @@ def plot_pama_bars(
     _color_foundation_ticks(ax, axis="y")
     method_class_legend(ax, t.index)      # centred strip above; bar colour = model class
     if fm:
-        # Collective share over EVERY foundation model and ALL its winning folds
-        # -- computed from the unfiltered table, so the number is identical
-        # whatever ``min_wins`` hides from the bars.
-        share = full.loc[full.index.isin(fm), "PAMA_%"].sum()
+        # A fold tied by two foundation models counts once for the family.
+        share = 100 * winners.loc[:, winners.columns.isin(fm)].any(axis=1).mean()
         ax.text(0.98, 0.04, f"foundation models collectively: {share:.1f}%",
                 transform=ax.transAxes, ha="right", fontsize=NOTE_FS,
                 bbox=dict(boxstyle="round", fc="#ffe9e9", ec="crimson"))
@@ -1160,7 +1164,7 @@ def statistical_report(
     try:
         pama = pama_fold_level(per_fold_df, metric, higher_is_better=higher_is_better)
         out.append("\n[1] PAMA — probability of achieving the maximal score "
-                   "(% of (dataset, fold) observations where the method is the single best):")
+                   "(% of complete (dataset, fold) observations where the method ranks first, including ties):")
         for m, r in pama.head(15).iterrows():
             out.append(f"      {m:20s} {r['PAMA_%']:5.1f}%   ({int(r['wins'])}/{int(r['n_folds'])})")
     except Exception as exc:  # noqa: BLE001

@@ -292,7 +292,7 @@ class TestNothingTrackedLeaksAProprietarySlug:
     committed notebook outputs and generated markdown have both leaked slugs
     before.
 
-    There are no exemptions. Every experiment's ``CONFIG_DATA.yaml`` selects
+    There are no exemptions. Every experiment's ``data.yaml`` selects
     datasets by row count (``min_rows``) rather than by name, so no tracked file
     needs to name an on-disk dataset directory at all.
     """

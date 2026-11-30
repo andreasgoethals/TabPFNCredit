@@ -1,30 +1,5 @@
-# ============================================================
-# CONFIG_DATA.yaml -- EXPERIMENT 2: LEARNING-CURVE SWEEP
-# ============================================================
-# Experiment 2 sweeps the training-set size (`row_limit`) for a small
-# set of methods. To keep the sweep meaningful we restrict to the
-# larger datasets only -- datasets too small for a learning curve are
-# automatically excluded.
-#
-# Selection rule
-# --------------
-# Instead of toggling each dataset by hand, this experiment selects
-# datasets by *minimum row count*:
-#
-#   * PD  : every dataset with >= 30,000 rows
-#   * LGD : every dataset with >= 4,600 rows
-#
-# (Read: ``min_rows`` is the *inclusive* lower bound. Writing
-# ``min_rows: 30000`` means "30,000 rows or more".)
-#
-# To switch back to per-dataset toggles, replace ``min_rows`` with a
-# regular ``{dataset_name: true/false}`` dict (see Experiment 0 / 1
-# configs for the toggle format).
-# ============================================================
+# Each task includes datasets with at least the largest size in its learning curve.
 
-# ------------------------------------------------------------
-# Split configuration
-# ------------------------------------------------------------
 split:
   test_size: 0.2      # Only used if cv_splits == 1
   val_size: 0.2       # Fraction of train data used for validation
@@ -39,14 +14,6 @@ paths:
   pd_dir: "data/raw/pd"
   lgd_dir: "data/raw/lgd"
 
-# ------------------------------------------------------------
-# Dataset selection -- AUTOMATIC, do not edit here
-# ------------------------------------------------------------
-# Experiment 2 does NOT select datasets here. The included datasets are
-# decided automatically from CONFIG_EXPERIMENT.yaml's
-# learning_curve.<task>.row_max: every dataset with at least `row_max`
-# rows is used (a dataset with fewer rows could never reach the top of
-# the learning-curve sweep). Change row_max in CONFIG_EXPERIMENT.yaml to
-# change both the sweep ceiling and the dataset set in one place.
+# The sweep derives these selections from training.yaml.
 dataset_pd: {}
 dataset_lgd: {}

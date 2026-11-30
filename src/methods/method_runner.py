@@ -487,7 +487,7 @@ def _run_one_fold(
     user_overrides: Dict[str, Any],
     checkpoint_dir: Path,
     seed_num: int = 1,
-    inference_batch_size: Optional[int] = None,
+    inference_batch_size: int | None = None,
 ) -> _FoldResult:
     args = _build_talent_args(
         method=method,
@@ -633,7 +633,7 @@ def run_talent_method(
     config_base_dir: Optional[Path] = None,
     verbose: bool = False,
     clean_temp_dir: bool = True,
-    inference_batch_size: Optional[int] = None,
+    inference_batch_size: int | None = None,
 ) -> Dict[int, Dict[str, Any]]:
     """Run a TALENT method across CV folds with credit-risk metric enrichment.
 

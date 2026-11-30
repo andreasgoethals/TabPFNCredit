@@ -1,7 +1,7 @@
 """Every test the report promises must actually be printed.
 
 ``statistical_report`` is the single source of the statistical numbers that reach
-``results/All_Results.md``. It used to emit the Bayesian ROPE block only when the
+``output/All_Results.md``. It used to emit the Bayesian ROPE block only when the
 caller passed ``focus=`` with at least two matching methods -- and no notebook
 passed it, so the battery silently stopped at [7] while the section header
 promised "omnibus tests, post-hoc, Bayesian ROPE". The numbers were visible in

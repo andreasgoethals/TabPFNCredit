@@ -7,19 +7,12 @@ Walks the JSON+npz layout produced by
 * ``<experiment>_per_method.csv`` -- one row per (dataset, method) with
   mean / std / median across folds.
 
-Layout being scanned
---------------------
-::
-
-    <base>/<experiment>/<task>/<dataset>/<method>.json   # scalars + per-fold metrics
-    <base>/<experiment>/<task>/<dataset>/<method>.npz    # arrays (not read here)
-
-The ``method`` filename may carry a sweep suffix (``__HPO``,
-``__row20000``, ``__min0p0025``) -- that is preserved as the ``method``
-column and parsed out into ``sweep_axis`` / ``sweep_value`` columns when
-present, so Experiment 1 (HPO sweep), Experiment 2 (row sweep), and
-Experiment 3 (minority sweep) can all be summarised through one entry
-point.
+Reads ``output/<experiment>/results/<task>/<dataset>/`` and the historical
+``<base>/<experiment>/<task>/<dataset>/`` layout. Experiment 1 may append
+``__HPO`` to a method name. Experiments 2 and 3 may store several sweep points
+inside one packed JSON file or shard. The resulting table includes a method,
+sweep axis and sweep value so readers can select the intended comparison.
+Prediction arrays are kept separately and are not needed for these summaries.
 
 Falls back to pandas if ``polars`` is not installed (warns once).
 """

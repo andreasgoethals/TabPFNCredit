@@ -1,17 +1,7 @@
-"""One consolidated text report per analysis notebook.
+"""Build the final printed report for an analysis notebook.
 
-Why
----
-``run_notebooks`` harvests each notebook's **stdout** into
-``results/All_Results.md``. When printing was scattered across a notebook, that
-file became a pile of unlabelled fragments -- and anything shown with
-``display(...)`` never arrived at all, because a rich display is not stdout.
-
-So every analysis notebook now ends with exactly ONE call to
-:func:`notebook_report`, which prints a single sectioned block: a header saying
-which notebook produced it and what it contains, then one numbered section per
-piece of the analysis. Everything a reader needs is in that one block, in text,
-and therefore in ``All_Results.md``.
+Notebook sections supply their tables and summaries in display order.
+The notebook runner collects the final report in ``output/All_Results.md``.
 
 Usage
 -----
@@ -112,9 +102,6 @@ def notebook_report(
         f"Contents        : {about}",
         f"Sections        : {len(sections)}",
         "",
-        "This is the notebook's ONLY printed output: every table and figure-backing",
-        "number it produces is reproduced below, so results/All_Results.md is a",
-        "complete text record of the analysis.",
     ]
     for index, (heading, body) in enumerate(sections, start=1):
         lines += ["", _SUB, f"[{index}] {heading}", _SUB, body]
@@ -132,17 +119,7 @@ __all__ = ["Section", "capture", "section", "notebook_report"]
 #  In-notebook previews (rendered, NOT printed)
 # ---------------------------------------------------------------------------
 #
-# Every notebook has exactly ONE printed report, at the end, and that is what
-# ``run_notebooks`` harvests into results/All_Results.md. Consolidating to that
-# single report meant deleting the per-cell ``print`` calls -- which left cells
-# that compute a result and show nothing, sitting under a markdown header
-# promising an analysis. They read as "this cell did not run".
-#
-# ``preview`` closes that gap without breaking the one-report rule: it goes
-# through IPython's DISPLAY channel, and the harvester collects stdout only
-# (``harvest_stdout(..., include_results=False)``). So the value is visible in
-# the notebook and absent from All_Results.md, which is exactly what we want --
-# the report remains the single source of the printed record.
+# Display intermediate results inline and reserve stdout for the final report.
 
 def preview(value: Any, *, label: Optional[str] = None) -> None:
     """Render ``value`` in the notebook without printing it.

@@ -94,5 +94,5 @@ class TestArgsBuilder:
         raw = TALENT.build_args("catboost", save_path=tempfile.mkdtemp())
         assert raw.seed_num == 15, (
             "TALENT's packaged default changed -- revisit the seed_num pin in "
-            "_build_talent_args and the CONFIG_EXPERIMENT.yaml comments"
+            "_build_talent_args and the experiment training.yaml settings"
         )
