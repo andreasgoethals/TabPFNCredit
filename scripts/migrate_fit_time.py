@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -70,7 +71,17 @@ def migrate(path, root, backup):
         current = path.stat()
         if not os.path.samestat(before, current) or current.st_mtime_ns != before.st_mtime_ns:
             raise RuntimeError(f"Result changed during migration: {path}")
-        os.replace(temp, path)
+        for attempt in range(9):
+            try:
+                os.replace(temp, path)
+                break
+            except PermissionError as error:
+                if getattr(error, "winerror", None) not in (5, 32, 33) or attempt == 8:
+                    raise
+                time.sleep(min(0.1 * 2**attempt, 2.0))
+                current = path.stat()
+                if not os.path.samestat(before, current) or current.st_mtime_ns != before.st_mtime_ns:
+                    raise RuntimeError(f"Result changed during migration: {path}") from error
     finally:
         temp.unlink(missing_ok=True)
     return True
