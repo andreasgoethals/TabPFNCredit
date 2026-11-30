@@ -53,6 +53,8 @@ Model execution uses TALENT. The revision uses a pinned fork for fold indices, t
 
 On KU Leuven's wICE cluster, use the matching container profile. Preview a revision run with `bash scripts/vsc.sh --tfm-revision experiment Experiment1 --no-submit`. The paper runtime and the newer foundation-model runtime have separate locks and output locations. Package ranges in a fresh install can resolve differently from the captured environments. [Cluster runbook](VSC_RUN.md) · [Runtime locks](config/vsc/)
 
+Use `causilo_v1_0` and `causilo_v1_5` to select the original and 1.5 weights explicitly. New fold records carry the architecture, backend package and checkpoint revision when TALENT can identify them. The original Experiment 1 revision used the historical ID `causilo`. Its 105 folds record backend 1.5.0; that package's default loads Causilo 1.5 with eight estimators. The checkpoint revision for that campaign is reconstructed from the pinned software and wICE cache. Keep these results as one model in comparisons. [Causilo 1.5 release](https://pypi.org/project/causilo/1.5.0/)
+
 The computational-cost comparison reruns the paper's foundation models and its CatBoost, linear and logistic regression baselines. Results use TALENT's `fit_time`, `predict_time` and `hpo_time` in seconds. The timing profile and source policy are documented in the [cluster runbook](VSC_RUN.md#timing-the-paper-methods).
 
 ## Analyse archived and new runs together

@@ -8,6 +8,8 @@ methods:
     bishop: false
     catboost: false
     causilo: true
+    causilo_v1_0: false
+    causilo_v1_5: false
     danets: false
     dcn2: false
     dummy: false
@@ -77,6 +79,8 @@ methods:
     bishop: false
     catboost: false
     causilo: true
+    causilo_v1_0: false
+    causilo_v1_5: false
     danets: false
     dcn2: false
     dnnr: false

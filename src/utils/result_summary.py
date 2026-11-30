@@ -117,6 +117,27 @@ def _native_timing(fold: dict) -> dict:
     return phases
 
 
+_IDENTITY_FIELDS = ("model_version", "backend_distribution", "backend_version",
+                    "checkpoint_repo", "checkpoint_revision", "checkpoint_sha256")
+
+
+def _fold_identity(fold):
+    """Expose recorded release information only when the available seed records agree."""
+    summary = fold.get("provenance")
+    summary = summary if isinstance(summary, dict) else {}
+    measurements = fold.get("measurements")
+    seeds = measurements.get("seeds") if isinstance(measurements, dict) else None
+    seeds = seeds if isinstance(seeds, list) else []
+    identity = {}
+    for field in _IDENTITY_FIELDS:
+        recorded = {seed.get(field) if isinstance(seed, dict) and isinstance(seed.get(field), str)
+                    else None for seed in seeds}
+        if isinstance(summary.get(field), str):
+            recorded.add(summary[field])
+        identity[field] = recorded.pop() if len(recorded) == 1 else None
+    return identity
+
+
 def _rows_from_point(method_stem: str, point: Dict[str, Any], task: str, dataset: str
                      ) -> Iterable[Dict[str, Any]]:
     """Yield one row per fold for a single logical result (``method_stem`` + folds)."""
@@ -137,6 +158,7 @@ def _rows_from_point(method_stem: str, point: Dict[str, Any], task: str, dataset
             "hpo_mode": hpo_mode,
             "fold_id": fold_id,
             **_native_timing(fold),
+            **_fold_identity(fold),
             "device": fold.get("device"),
             "threshold": fold.get("threshold"),
             "used_hpo": fold.get("used_hpo"),
@@ -231,7 +253,7 @@ def aggregate_by_method(
                 # The score covers every fold. Keep a phase comparable to that
                 # score only if every contributing fold supplies its duration.
                 agg[f"{name}_mean"] = grouped[name].mean().where(grouped[name].count() == grouped.size())
-        for name in ("timing_source", "fit_role", "used_hpo"):
+        for name in ("timing_source", "fit_role", "used_hpo", *_IDENTITY_FIELDS):
             if name in df:
                 agg[name] = grouped[name].first().where(grouped[name].nunique(dropna=False) == 1)
         agg["n_folds"] = grouped.size()
@@ -252,7 +274,7 @@ def aggregate_by_method(
             if name == "hpo_time":
                 col = pl.when(col > 0).then(col)
             agg_exprs.append(pl.when(col.is_not_null().all()).then(col.mean()).alias(f"{name}_mean"))
-    for name in ("timing_source", "fit_role", "used_hpo"):
+    for name in ("timing_source", "fit_role", "used_hpo", *_IDENTITY_FIELDS):
         if name in df.columns:
             col = pl.col(name)
             agg_exprs.append(pl.when(col.n_unique() == 1).then(col.first()).alias(name))

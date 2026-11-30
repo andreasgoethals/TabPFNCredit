@@ -39,6 +39,8 @@ METHOD_DISPLAY_NAMES: dict[str, str] = {
     "limix_v2": "LimiX-2",
     "limix_v2_1016": "LimiX-2-1016",
     "causilo": "Causilo",
+    "causilo_v1_0": "Causilo 1.0",
+    "causilo_v1_5": "Causilo 1.5",
     "exaone_tabular": "EXAONE Tabular",
     "inpriora": "InPriorA",
     "kumo_tabular": "Kumo Tabular",
@@ -136,7 +138,7 @@ _METHOD_CLASSES: dict[str, str] = {
         "tabicl", "tabicl_v2", "tabdpt", "mitra", "limix", "hyperfast",
         "tabptm", "tabfm",
         "tabpfn_v3_5", "tabdpt_v1_3", "mitra_v2", "limix_v2", "limix_v2_1016",
-        "causilo", "exaone_tabular", "inpriora", "kumo_tabular", "seldon", "seldon_mini", "tabldm",
+        "causilo", "causilo_v1_0", "causilo_v1_5", "exaone_tabular", "inpriora", "kumo_tabular", "seldon", "seldon_mini", "tabldm",
     )},
     # ---- Gradient boosting (the credit-risk industry baselines) -----------
     **{m: BOOSTING for m in ("xgboost", "catboost", "lightgbm")},

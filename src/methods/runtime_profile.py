@@ -180,7 +180,7 @@ for _name, _family in {
     "tabpfn_v3_5": "tabpfn_v3", "tabdpt_v1_3": "tabdpt", "mitra_v2": "mitra",
     "limix_v2": "limix", "limix_v2_1016": "limix", "kumo_tabular": "mitra",
     "seldon": "tabicl_v2", "seldon_mini": "tabicl_v2", "inpriora": "tabicl_v2",
-    "causilo": "tabicl_v2", "exaone_tabular": "tabicl_v2", "tabldm": "tabicl_v2",
+    "causilo": "tabicl_v2", "causilo_v1_0": "tabicl_v2", "causilo_v1_5": "tabicl_v2", "exaone_tabular": "tabicl_v2", "tabldm": "tabicl_v2",
     "trc": "ptarl",
 }.items():
     _PROFILES[_name] = _PROFILES[_family]
