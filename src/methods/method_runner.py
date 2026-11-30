@@ -487,6 +487,7 @@ def _run_one_fold(
     user_overrides: Dict[str, Any],
     checkpoint_dir: Path,
     seed_num: int = 1,
+    inference_batch_size: Optional[int] = None,
 ) -> _FoldResult:
     args = _build_talent_args(
         method=method,
@@ -503,6 +504,12 @@ def _run_one_fold(
         user_overrides=user_overrides,
         seed_num=seed_num,
     )
+
+    if inference_batch_size is not None:
+        batch_keys = {"tabldm": "batch_size", "limix_v2_1016": "test_batch_size"}
+        if method not in batch_keys or type(inference_batch_size) is not int or inference_batch_size < 1:
+            raise ValueError(f"Invalid inference batch size for {method}: {inference_batch_size!r}")
+        args.config.setdefault("general", {})[batch_keys[method]] = inference_batch_size
 
     if (hasattr(TALENT.RunResult, "hpo_time") and get_profile(method).prefers_gpu
             and not (_HAS_TORCH and torch.cuda.is_available())):
@@ -554,6 +561,9 @@ def _run_one_fold(
             cost_metrics = {}
         metrics.update(cost_metrics)
 
+    provenance = getattr(run_result, "provenance", None)
+    if inference_batch_size is not None:
+        provenance = {**(provenance or {}), "inference_batch_size": inference_batch_size}
     return _FoldResult(
         fold_id=fold_id,
         metrics=metrics,
@@ -567,7 +577,7 @@ def _run_one_fold(
         hpo_time=getattr(run_result, "hpo_time", None),
         device=getattr(run_result, "provenance", {}).get("configured_device"),
         measurements=getattr(run_result, "measurements", None),
-        provenance=getattr(run_result, "provenance", None),
+        provenance=provenance,
         threshold=run_result.threshold,
         used_hpo=tune,
         hpo_config=dict(run_result.config.get("model", {})) if tune else None,
@@ -623,6 +633,7 @@ def run_talent_method(
     config_base_dir: Optional[Path] = None,
     verbose: bool = False,
     clean_temp_dir: bool = True,
+    inference_batch_size: Optional[int] = None,
 ) -> Dict[int, Dict[str, Any]]:
     """Run a TALENT method across CV folds with credit-risk metric enrichment.
 
@@ -773,6 +784,7 @@ def run_talent_method(
                 user_overrides=user_overrides,
                 checkpoint_dir=scratch_root,
                 seed_num=seed_num,
+                inference_batch_size=inference_batch_size,
             )
             results[fold_id] = fr.to_dict()
         except Exception:

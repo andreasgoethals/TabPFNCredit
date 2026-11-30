@@ -1005,12 +1005,15 @@ def _write_plan(path: Path, slots: List[List[dict]]) -> None:
     across many slots.
     """
     import json
-    payload = {
-        "slots": [
-            [{k: item.get(k) for k in _PLAN_ITEM_KEYS} for item in slot]
-            for slot in slots
-        ],
-    }
+    payload = {"slots": []}
+    for slot in slots:
+        points = []
+        for item in slot:
+            point = {k: item.get(k) for k in _PLAN_ITEM_KEYS}
+            if "inference_batch_size" in item:
+                point["inference_batch_size"] = item["inference_batch_size"]
+            points.append(point)
+        payload["slots"].append(points)
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 

@@ -1,24 +1,23 @@
-# ============================================================
-# CONFIG_EXPERIMENT.yaml
-# ============================================================
-# This configuration file defines training and optimization settings
-# that apply to all methods in the benchmark.
-# ============================================================
-
-# ------------------------------------------------------------
-# Training and optimization settings
-# ------------------------------------------------------------
 max_epochs: 50              # Maximum number of epochs for deep models
 batch_size: 255              # Batch size for training (ignored by classical models)
 n_trials: 20                # Number of hyperparameter tuning trials
 early_stopping: true        # Whether to use early stopping during training
 early_stopping_patience: 10  # Patience epochs for early stopping
 
-# Model-seed repeats per fold. TALENT's own packaged defaults set this to 15,
-# which refits every model 15x per fold -- but only ONE of those fits is ever
-# reported (TALENT's RunResult carries the LAST seed's predictions, and that is
-# what this repo reads), so seeds 0..13 are pure waste: 15x the GPU hours for a
-# number that is thrown away. 1 = fit once per fold. Cross-method comparability
-# comes from the fixed *split* seed above, not from the model seed. Set this to
-# 15 only if you deliberately want TALENT's historical repeat count back.
+# Fit once per fold. The split seed is recorded in data.yaml.
 seed_num: 1
+
+# Per-cell resources for five-fold revision runs on the wICE 80 GB GPUs.
+# LimiX batches query rows on memory pressure. TabLDM batches ensemble members.
+execution:
+  pd:
+    limix_v2_1016:
+      0003.vehicle_loan: {minutes: 540}
+      0006.hackerearth: {minutes: 2880, inference_batch_size: 4096}
+      0011.loan_default: {minutes: 300}
+      0012.home_credit: {minutes: 2880, inference_batch_size: 4096}
+      0014.algorithmwatch: {minutes: 540, inference_batch_size: 4096}
+    tabldm:
+      0006.hackerearth: {minutes: 480, inference_batch_size: 1}
+    kumo_tabular:
+      0009.bank_status: {minutes: 45}

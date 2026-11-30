@@ -279,6 +279,16 @@ def _sweep_points(experiment: str, config: dict, cell: dict) -> List[dict]:
         hpo_name = build_method_name(method, {"HPO": True})
         points = [{"name": method, "tune": False,
                    "row_limit": base_row, "sampling": base_sampling}]
+        if exp == "experiment1" and os.environ.get("TABPFN_REVISION") == "1":
+            resources = (config.get("execution", {}).get(task, {})
+                         .get(method, {}).get(cell["dataset"], {}))
+            if "minutes" in resources:
+                minutes = resources["minutes"]
+                if type(minutes) is not int or not 1 <= minutes <= 4320:
+                    raise ValueError("Execution minutes must be a whole number between 1 and 4320")
+                points[0]["est_seconds"] = minutes * 60
+            if "inference_batch_size" in resources:
+                points[0]["inference_batch_size"] = resources["inference_batch_size"]
         if method in HPO_METHODS:
             points.append({"name": hpo_name, "tune": True,
                            "row_limit": base_row, "sampling": base_sampling})
@@ -398,6 +408,7 @@ def _run_one_point(
             early_stopping=config["training"]["early_stopping"],
             early_stopping_patience=config["training"]["early_stopping_patience"],
             seed_num=config["training"].get("seed_num", 1),
+            inference_batch_size=point.get("inference_batch_size"),
             verbose=verbose,
         )
         if revision:
@@ -926,6 +937,7 @@ def cmd_slurm_task(
             "row_limit": item.get("row_limit"),
             "sampling": item.get("sampling"),
             "copy_from": item.get("copy_from"),
+            "inference_batch_size": item.get("inference_batch_size"),
         }
         _run_one_point(experiment, config, cell, point, results_root, verbose=verbose, shard=shard)
 

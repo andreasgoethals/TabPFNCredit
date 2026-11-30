@@ -2,7 +2,7 @@
 """
 Unified YAML configuration loader for TabPFNCredit experiments.
 
-Each experiment under ``scripts/ExperimentN/config/`` ships three YAML files:
+Each experiment under ``config/experimentN/`` defines its settings in YAML:
 
 * ``data.yaml``       -- split settings, dataset toggles, paths.
 * ``methods.yaml``     -- per-task method enable/disable.
@@ -312,7 +312,8 @@ def _base_config(
     }
 
 
-def load_config(experiment_name: str, *, paper_methods: bool = False) -> Dict[str, Any]:
+def load_config(experiment_name: str, *, paper_methods: bool = False,
+                revision_preflight: bool | None = None) -> Dict[str, Any]:
     """
     Load and validate the config for a given experiment.
 
@@ -320,6 +321,8 @@ def load_config(experiment_name: str, *, paper_methods: bool = False) -> Dict[st
     :data:`_EXPERIMENT_REGISTRY`. Each experiment can declare additional
     required parameters via an :class:`ExperimentSpec`. ``paper_methods``
     selects the original Experiment 1 roster for archive audits and preflight.
+    An explicit ``revision_preflight`` lets offline audits reproduce Experiment 0
+    from its saved source selection regardless of the current execution profile.
     """
     if not experiment_name:
         raise ValueError(
@@ -332,7 +335,9 @@ def load_config(experiment_name: str, *, paper_methods: bool = False) -> Dict[st
         )
 
     import os
-    if experiment_name == "Experiment0" and os.environ.get("TABPFN_REVISION") == "1":
+    if revision_preflight is None:
+        revision_preflight = os.environ.get("TABPFN_REVISION") == "1"
+    if experiment_name == "Experiment0" and revision_preflight:
         config = load_config("Experiment1", paper_methods=True)
         config["preflight"] = True
         for task, datasets in config["datasets"].items():
@@ -361,6 +366,8 @@ def load_config(experiment_name: str, *, paper_methods: bool = False) -> Dict[st
         ) from exc
 
     config = _base_config(data_config, method_config, experiment_config)
+    if experiment_name == "Experiment1" and not paper_methods and "execution" in experiment_config:
+        config["execution"] = experiment_config["execution"]
 
     # Append extra section if this experiment declares one.
     #

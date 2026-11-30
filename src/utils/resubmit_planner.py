@@ -85,7 +85,13 @@ def find_missing_work_items(
                 continue
 
             copy_from = point.get("copy_from")
-            missing.append({
+            seconds = point.get("est_seconds")
+            if seconds is None:
+                seconds = 5 if copy_from else estimate_point_seconds(
+                    cell["method"], n_folds=cv, row_limit=point.get("row_limit"),
+                    tune=point.get("tune", False), n_trials=n_trials,
+                )
+            item = {
                 "dataset": cell["dataset"],
                 "method": cell["method"],
                 "task": cell["task"],
@@ -94,12 +100,11 @@ def find_missing_work_items(
                 "row_limit": point.get("row_limit"),
                 "sampling": point.get("sampling"),
                 "copy_from": copy_from,
-                "est_seconds": 5 if copy_from else estimate_point_seconds(
-                    cell["method"], n_folds=cv,
-                    row_limit=point.get("row_limit"),
-                    tune=point.get("tune", False), n_trials=n_trials,
-                ),
-            })
+                "est_seconds": seconds,
+            }
+            if "inference_batch_size" in point:
+                item["inference_batch_size"] = point["inference_batch_size"]
+            missing.append(item)
             by_method[cell["method"]] = by_method.get(cell["method"], 0) + 1
 
     summary = {
