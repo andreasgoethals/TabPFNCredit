@@ -14,10 +14,11 @@ import uuid
 def main(arguments=None):
     arguments = list(sys.argv[1:] if arguments is None else arguments) or ["--help"]
     tfm_revision = arguments[0] == "--tfm-revision"
-    revision = arguments[0] == "--revision" or tfm_revision
+    timing = arguments[0] == "--timing"
+    revision = arguments[0] == "--revision" or tfm_revision or timing
     if revision:
         arguments = arguments[1:] or ["--help"]
-        if tfm_revision and arguments[0] in ("experiment", "resubmit", "slurm-task") and any(
+        if (tfm_revision or timing) and arguments[0] in ("experiment", "resubmit", "slurm-task") and any(
             arg.lower().split("=")[-1] == "experiment0" for arg in arguments
         ):
             raise SystemExit("Use the original revision profile for Experiment 0")
@@ -50,6 +51,8 @@ def main(arguments=None):
         lock = json.loads((repo / "config/vsc" / lock_name).read_text())
         image_name = lock["image"]
         default_results = project / lock.get("results_dir", "output")
+        if timing:
+            default_results = project / "revisions" / "paper-method-timing" / "output"
     image = Path(os.environ.get("TABPFN_CONTAINER_IMAGE", project / "runtimes" / image_name)).resolve(strict=True)
     result_dir = Path(os.environ.get("TABPFN_RESULTS_ROOT", default_results)).resolve()
     if revision and (result_dir.is_relative_to(project / "archive")
@@ -104,6 +107,8 @@ def main(arguments=None):
     })
     if revision:
         settings["TABPFN_REVISION"] = "1"
+    if timing:
+        settings["TABPFN_TIMING_COMPARISON"] = "1"
     if tfm_revision:
         hf_home = (project / lock["hf_home"]).resolve(strict=True)
         if not hf_home.is_relative_to(project / "checkpoints") or not (hf_home / "hub").is_dir():

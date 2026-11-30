@@ -421,8 +421,8 @@ class _FoldResult:
     y_pred: np.ndarray
     val_y_true: Optional[np.ndarray]
     val_y_prob: Optional[np.ndarray]
-    train_time: float
-    predict_time: float
+    fit_time: Optional[float]
+    predict_time: Optional[float]
     threshold: Optional[float]
     used_hpo: bool
     hpo_config: Optional[Dict[str, Any]]
@@ -435,6 +435,8 @@ class _FoldResult:
     device: Optional[str] = None
     measurements: Optional[dict] = None
     provenance: Optional[dict] = None
+    fit_role: Optional[str] = None
+    parameter_training_time: Optional[float] = None
     n_clipped_below: int = 0
     n_clipped_above: int = 0
 
@@ -447,7 +449,9 @@ class _FoldResult:
             "y_pred": self.y_pred,
             "val_y_true": self.val_y_true,
             "val_y_prob": self.val_y_prob,
-            "train_time": self.train_time,
+            "fit_time": self.fit_time,
+            "fit_role": self.fit_role,
+            "parameter_training_time": self.parameter_training_time,
             "predict_time": self.predict_time,
             "hpo_time": self.hpo_time,
             "device": self.device,
@@ -572,8 +576,10 @@ def _run_one_fold(
         y_pred=y_pred,
         val_y_true=_to_numpy(train_val_data[2]["val"]) if val_y_prob is not None else None,
         val_y_prob=val_y_prob,
-        train_time=float(run_result.fit_time or 0.0),
-        predict_time=float(run_result.predict_time or 0.0),
+        fit_time=run_result.fit_time,
+        predict_time=run_result.predict_time,
+        fit_role=getattr(run_result, "fit_role", None),
+        parameter_training_time=getattr(run_result, "parameter_training_time", None),
         hpo_time=getattr(run_result, "hpo_time", None),
         device=getattr(run_result, "provenance", {}).get("configured_device"),
         measurements=getattr(run_result, "measurements", None),

@@ -42,6 +42,14 @@ bash scripts/vsc.sh --tfm-revision experiment Experiment1 --no-submit
 
 Preview the generated scripts and the dataset, method and HPO entries in each plan. Compare with the existing queue and result files. Once the selection is final, repeat the command with `--submit`. Filters such as `--task pd --dataset 0008.german --method tabpfn_v3_5` narrow the run. The host submits jobs to wICE and records their IDs. Experiments 2 and 3 use their retained results during this revision. [Selected methods](config/experiment1/methods.yaml) · [Archive and revision analysis](README.md#analyse-archived-and-new-runs-together)
 
+## Timing the paper methods
+
+Use `bash scripts/vsc.sh --timing experiment Experiment1 --no-submit` to preview the [cost comparison](config/experiment1/timing_methods.yaml). The profile uses the revision image that completed the archived-method preflight and writes to `revisions/paper-method-timing/output` on PROJECT. The comparison uses the original task rosters, folds and trial budgets. The default and tuned fits are separate for CatBoost and logistic regression. Linear regression and the frozen predictors have no search stage. For a comparison on H100s with CPU reference methods, set `TABPFN_GPU_SPREAD=0` and `TABPFN_WICE_GPU_POOL=0` before submission.
+
+Result files use TALENT's `fit_time`, `predict_time` and `hpo_time`, all in seconds. A fit may include model setup and context preparation. Historical records may lack a comparable phase measurement even after the field rename. To rename old result keys in a quiescent tree, preview with `python scripts/migrate_fit_time.py ROOT`, then supply `--backup DIRECTORY` to keep recoverable originals. Prediction arrays and scores keep their original values.
+
+After collection, place complete JSON/NPZ pairs alongside the other revision methods in the local output tree. Use [the timing comparison source policy](config/experiment1/timing_sources.yaml) when building the new analysis snapshot. This policy requires the new default and HPO variants of each selected paper method. The original analysis policy remains usable while jobs are pending.
+
 ## Planning work on wICE
 
 Use one independent Slurm array element per dataset and method when their durations vary widely. A method's default fit and dependent HPO copy stay together. Jobs that fit either GPU type can use the pooled A100/H100 partitions. Keep the actual device and partition when comparing timing measurements. Request a walltime that covers **all five folds**, including validation, prediction and publication. A shorter request can improve backfill eligibility for a short job. It also stops a running job at that limit. [wICE resource and partition guide](https://docs.vscentrum.be/leuven/wice_quick_start.html)

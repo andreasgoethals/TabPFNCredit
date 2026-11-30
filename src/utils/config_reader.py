@@ -354,8 +354,10 @@ def load_config(experiment_name: str, *, paper_methods: bool = False,
 
     try:
         data_config = _read_yaml(_experiment_file(config_dir, "data"))
-        if experiment_name == "Experiment1" and paper_methods:
-            roster = _read_yaml(_experiment_file(config_dir, "paper_methods"))
+        timing = experiment_name == "Experiment1" and os.environ.get("TABPFN_TIMING_COMPARISON") == "1"
+        if experiment_name == "Experiment1" and (paper_methods or timing):
+            roster_path = _experiment_file(config_dir, "paper_methods") if paper_methods else config_dir / "timing_methods.yaml"
+            roster = _read_yaml(roster_path)
             method_config = {"methods": {task: dict.fromkeys(names, True) for task, names in roster.items()}}
         else:
             method_config = _read_yaml(_experiment_file(config_dir, "methods"))

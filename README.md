@@ -53,6 +53,8 @@ Model execution uses TALENT. The revision uses a pinned fork for fold indices, t
 
 On KU Leuven's wICE cluster, use the matching container profile. Preview a revision run with `bash scripts/vsc.sh --tfm-revision experiment Experiment1 --no-submit`. The paper runtime and the newer foundation-model runtime have separate locks and output locations. Package ranges in a fresh install can resolve differently from the captured environments. [Cluster runbook](VSC_RUN.md) · [Runtime locks](config/vsc/)
 
+The computational-cost comparison reruns the paper's foundation models and its CatBoost, linear and logistic regression baselines. Results use TALENT's `fit_time`, `predict_time` and `hpo_time` in seconds. The timing profile and source policy are documented in the [cluster runbook](VSC_RUN.md#timing-the-paper-methods).
+
 ## Analyse archived and new runs together
 
 Each completed Experiment 1 result has a JSON file with fold-level metrics and an NPZ file with predictions. Revision records include training, hyperparameter-search and inference times. Older records may lack a search duration or contain zero for an unmeasured duration. Experiments 2 and 3 store the sweep metrics in packed JSON files.

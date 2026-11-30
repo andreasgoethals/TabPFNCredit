@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+from statistics import mean
 import warnings
 from pathlib import Path
 
@@ -86,6 +88,35 @@ def _split_sweep_suffix(method_stem: str):
     return base, hpo_mode, sweep_axis, sweep_value
 
 
+def _native_timing(fold: dict) -> dict:
+    """Summarize the synchronized TALENT timers. Older adapter times are incomparable."""
+    phases = {"fit_time": None, "predict_time": None, "hpo_time": None,
+              "fit_role": None, "parameter_training_time": None, "timing_source": None}
+    measurements = fold.get("measurements") or {}
+    seeds = measurements.get("seeds") if isinstance(measurements, dict) else None
+    if not isinstance(seeds, list) or not seeds or "hpo_time" not in fold:
+        return phases
+
+    def seconds(value):
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
+
+    for column, field in (("fit_time", "fit_seconds"), ("predict_time", "predict_seconds")):
+        values = [seed.get(field) for seed in seeds if isinstance(seed, dict)]
+        if len(values) == len(seeds) and all(seconds(value) for value in values):
+            phases[column] = mean(values)
+    # A reused configuration reports zero elapsed search time and has no
+    # receipt for the original search. Only a positive native timer measures it.
+    search = fold.get("hpo_time")
+    if fold.get("used_hpo") and seconds(search) and search > 0:
+        phases["hpo_time"] = search
+    phases["fit_role"] = fold.get("fit_role")
+    parameter_time = fold.get("parameter_training_time")
+    if seconds(parameter_time):
+        phases["parameter_training_time"] = parameter_time
+    phases["timing_source"] = "talent_phases"
+    return phases
+
+
 def _rows_from_point(method_stem: str, point: Dict[str, Any], task: str, dataset: str
                      ) -> Iterable[Dict[str, Any]]:
     """Yield one row per fold for a single logical result (``method_stem`` + folds)."""
@@ -105,12 +136,10 @@ def _rows_from_point(method_stem: str, point: Dict[str, Any], task: str, dataset
             "sweep_value": sweep_value,
             "hpo_mode": hpo_mode,
             "fold_id": fold_id,
-            "train_time": float(fold.get("train_time") or 0.0),
-            "predict_time": float(fold.get("predict_time") or 0.0),
-            "hpo_time": fold.get("hpo_time"),
+            **_native_timing(fold),
             "device": fold.get("device"),
             "threshold": fold.get("threshold"),
-            "used_hpo": bool(fold.get("used_hpo", False)),
+            "used_hpo": fold.get("used_hpo"),
         }
         metrics = fold.get("metrics") or {}
         for k, v in metrics.items():
@@ -189,15 +218,22 @@ def aggregate_by_method(
     group_by_list = [g for g in group_by if g in df.columns]
     if not _HAS_POLARS:
         # pandas path
+        if "hpo_time" in df:
+            df = df.assign(hpo_time=df["hpo_time"].where(df["hpo_time"] > 0))
         metric_cols = [c for c in df.columns if c.startswith("metric.")]
         if not metric_cols:
             return df
         agg = df.groupby(group_by_list, dropna=False)[metric_cols].agg(["mean", "std", "median"])
         agg.columns = [f"{a}_{b}" for a, b in agg.columns]
         grouped = df.groupby(group_by_list, dropna=False)
-        for name in ("train_time", "predict_time", "hpo_time"):
+        for name in ("fit_time", "predict_time", "hpo_time", "parameter_training_time"):
             if name in df:
-                agg[f"{name}_mean"] = grouped[name].mean()
+                # The score covers every fold. Keep a phase comparable to that
+                # score only if every contributing fold supplies its duration.
+                agg[f"{name}_mean"] = grouped[name].mean().where(grouped[name].count() == grouped.size())
+        for name in ("timing_source", "fit_role", "used_hpo"):
+            if name in df:
+                agg[name] = grouped[name].first().where(grouped[name].nunique(dropna=False) == 1)
         agg["n_folds"] = grouped.size()
         return agg.reset_index()
 
@@ -210,10 +246,16 @@ def aggregate_by_method(
         agg_exprs.append(pl.col(c).mean().alias(f"{c}_mean"))
         agg_exprs.append(pl.col(c).std().alias(f"{c}_std"))
         agg_exprs.append(pl.col(c).median().alias(f"{c}_median"))
-    agg_exprs.append(pl.col("train_time").mean().alias("train_time_mean"))
-    agg_exprs.append(pl.col("predict_time").mean().alias("predict_time_mean"))
-    if "hpo_time" in df.columns:
-        agg_exprs.append(pl.col("hpo_time").cast(pl.Float64).mean().alias("hpo_time_mean"))
+    for name in ("fit_time", "predict_time", "hpo_time", "parameter_training_time"):
+        if name in df.columns:
+            col = pl.col(name).cast(pl.Float64)
+            if name == "hpo_time":
+                col = pl.when(col > 0).then(col)
+            agg_exprs.append(pl.when(col.is_not_null().all()).then(col.mean()).alias(f"{name}_mean"))
+    for name in ("timing_source", "fit_role", "used_hpo"):
+        if name in df.columns:
+            col = pl.col(name)
+            agg_exprs.append(pl.when(col.n_unique() == 1).then(col.first()).alias(name))
     agg_exprs.append(pl.len().alias("n_folds"))
 
     return df.group_by(group_by_list).agg(agg_exprs).sort(group_by_list)

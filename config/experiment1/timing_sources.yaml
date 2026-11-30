@@ -1,0 +1,27 @@
+# Use after collecting the completed timing panel alongside the seven revision models.
+experiment0: {source: archive, methods: {}}
+experiment1:
+  source: archive
+  methods:
+    LinearRegression: new
+    LogReg: new
+    catboost: new
+    causilo: new
+    exaone_tabular: new
+    kumo_tabular: new
+    limix_v2_1016: new
+    mitra: new
+    mitra_v2: new
+    tabdpt: new
+    tabfm: new
+    tabicl: new
+    tabicl_v2: new
+    tabldm: new
+    tabpfn: new
+    tabpfn_real: new
+    tabpfn_v2: new
+    tabpfn_v2_5: new
+    tabpfn_v3: new
+    tabpfn_v3_5: new
+experiment2: {source: archive, methods: {}}
+experiment3: {source: archive, methods: {}}

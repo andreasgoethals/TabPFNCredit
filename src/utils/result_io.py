@@ -53,10 +53,26 @@ logger = logging.getLogger(__name__)
 
 _ARRAY_KEYS = ("y_true", "y_prob", "y_pred", "val_y_true", "val_y_prob")
 _SCALAR_KEYS_PER_FOLD = (
-    "metrics", "train_time", "predict_time", "hpo_time", "device", "threshold",
+    "metrics", "fit_time", "predict_time", "hpo_time", "fit_role", "parameter_training_time",
+    "device", "threshold",
     "used_hpo", "hpo_n_trials", "hpo_config", "measurements", "provenance",
     "n_clipped_below", "n_clipped_above",
 )
+
+
+def _canonical_fold(fold: Mapping[str, Any]) -> dict:
+    result = dict(fold)
+    if "train_time" in result:
+        legacy = result.pop("train_time")
+        if "fit_time" in result and result["fit_time"] != legacy:
+            raise ValueError("Conflicting fit_time and train_time in a fold")
+        result["fit_time"] = legacy
+    return result
+
+
+def _fold_scalars(fold: Mapping[str, Any]) -> dict:
+    fold = _canonical_fold(fold)
+    return {k: _to_jsonable(fold.get(k)) for k in _SCALAR_KEYS_PER_FOLD}
 
 
 def _result_paths(
@@ -98,9 +114,7 @@ def save_method(
         "folds": {},
     }
     for fold_id, fold in sorted(method_results.items()):
-        payload["folds"][str(fold_id)] = {
-            k: _to_jsonable(fold.get(k)) for k in _SCALAR_KEYS_PER_FOLD
-        }
+        payload["folds"][str(fold_id)] = _fold_scalars(fold)
     payload["info"] = _to_jsonable(next(iter(method_results.values())).get("info", {}))
     payload["aggregates"] = _aggregate(payload["folds"])
     payload["n_folds"] = len(payload["folds"])
@@ -152,7 +166,7 @@ def load_method(
     out: Dict[int, Dict[str, Any]] = {}
     for fold_id_str, fold in payload["folds"].items():
         fold_id = int(fold_id_str)
-        fold_dict = dict(fold)
+        fold_dict = _canonical_fold(fold)
         fold_dict["fold_id"] = fold_id
         fold_dict["info"] = payload.get("info", {})
         fold_dict["method"] = method
@@ -194,9 +208,12 @@ def scan_results(base: Path) -> Iterator[Tuple[str, str, str, str, Dict[str, Any
             info = payload.get("info", {})
             for point_name, entry in (payload.get("points") or {}).items():
                 point_payload = dict(entry)
+                point_payload["folds"] = {k: _canonical_fold(v) for k, v in entry["folds"].items()}
                 point_payload.setdefault("info", info)
                 yield experiment, task, dataset, point_name, point_payload
         else:
+            if "folds" in payload:
+                payload["folds"] = {k: _canonical_fold(v) for k, v in payload["folds"].items()}
             yield experiment, task, dataset, method, payload
 
 
@@ -317,7 +334,7 @@ def has_complete_result(
 def _scalars_payload(method_results: Mapping[int, Mapping[str, Any]]) -> Dict[str, Any]:
     """Build the metrics-only ``{folds, aggregates, n_folds}`` block for a result."""
     folds = {
-        str(fid): {k: _to_jsonable(fold.get(k)) for k in _SCALAR_KEYS_PER_FOLD}
+        str(fid): _fold_scalars(fold)
         for fid, fold in sorted(method_results.items())
     }
     return {"folds": folds, "aggregates": _aggregate(folds), "n_folds": len(folds)}

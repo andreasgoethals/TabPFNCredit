@@ -621,61 +621,31 @@ def _method_bar(
     ylabel: str,
     stem: str,
     out_dir: Optional[Path],
-    errs: Optional[pd.Series] = None,
-    logy: bool = False,
     value_fmt: Optional[str] = None,
     figsize: Optional[Tuple[float, float]] = None,
     y_floor: Optional[float] = None,
 ) -> Optional[Path]:
-    """Consistent vertical per-method bar chart used by every bar plot here:
-    a green(best)->red(worst) gradient, a black contour per bar, optional
-    ``± std`` error bars, the metric's average printed above each bar, and the
-    shared label styling (foundation models in red). ``series`` must be sorted
-    best-first so the gradient lines up with performance. ``y_floor`` truncates
-    the y axis at a given value (e.g. AUC at 0.5) instead of starting at 0; width
-    follows the shared :func:`_vbar_figsize` rule for a uniform paper look."""
+    """Draw ordered, class-coloured bars with their numerical estimates."""
     names = list(series.index)
     n = len(names)
     vals = series.to_numpy(dtype=float)
-    # errs may be a Series (symmetric) or a ready (2, N) array (asymmetric).
-    if errs is None:
-        yerr = None
-    elif isinstance(errs, pd.Series):
-        yerr = errs.reindex(series.index).to_numpy()
-    else:
-        yerr = np.asarray(errs)
     fig, ax = plt.subplots(figsize=figsize or _vbar_figsize(n))
     bars = ax.bar(
         range(n), vals,
         # Bars are coloured by MODEL CLASS (the value is already printed on
         # each bar, so a value gradient would be redundant ink).
         color=method_class_colors(names), edgecolor="black", linewidth=EDGE_LW,
-        yerr=yerr, capsize=4 if yerr is not None else 0,
-        # Navy error bars read clearly over every class colour.
-        error_kw={"ecolor": "#0b1f4d", "lw": 2.0, "capthick": 2.0, "zorder": 5},
     )
-    if logy:
-        ax.set_yscale("log")
     if value_fmt is None:
         vmax = float(np.nanmax(np.abs(vals))) if n else 0.0
         value_fmt = "{:.3f}" if vmax < 10 else "{:.1f}"
-    # Value labels rotated 45° and placed ABOVE each bar. Using matplotlib's
-    # bar_label (default rotation_mode) aligns the whole rotated text box just
-    # above the bar edge, so a number can never dip INSIDE the bar -- including on
-    # a log axis. The 45° slant clears the taller neighbour.
+    # Rotating the labels leaves room for a taller neighbouring bar.
     ax.bar_label(bars, labels=[value_fmt.format(v) for v in vals],
-                 padding=9 if errs is not None else 5, fontsize=VALUE_FS,
+                 padding=5, fontsize=VALUE_FS,
                  fontweight="bold", rotation=45)
-    head = 0.34 if logy else 0.22
-    if y_floor is not None and not logy:
-        # Truncated axis: start at y_floor; compute the top from the bars (and
-        # their upper whisker, if any) and add headroom -- relative to the
-        # truncated span -- for the slanted value labels.
-        tops = vals.astype(float)
-        if yerr is not None:
-            up = yerr[1] if (isinstance(yerr, np.ndarray) and yerr.ndim == 2) else np.asarray(yerr)
-            tops = tops + np.nan_to_num(up)
-        top = float(np.nanmax(tops)) if n else y_floor + 1.0
+    head = 0.22
+    if y_floor is not None:
+        top = float(np.nanmax(vals)) if n else y_floor + 1.0
         span = max(top - y_floor, 1e-9)
         ax.set_ylim(y_floor, top + (head + 0.06) * span)
     else:
@@ -844,6 +814,22 @@ def load_summary(
             f"under {summary_dir.parent / experiment.lower()}/ ?"
         )
     df = pd.read_csv(path)
+    df = df.rename(columns={c: c.replace("train_time", "fit_time", 1)
+                           for c in df if (c == "train_time" or c.startswith("train_time_"))
+                           and c.replace("train_time", "fit_time", 1) not in df})
+    # CSV-only downloads can predate native measurement, even if their older
+    # summaries include columns with the same names.
+    for column in ("fit_time", "predict_time", "hpo_time",
+                   "fit_time_mean", "predict_time_mean", "hpo_time_mean",
+                   "parameter_training_time", "parameter_training_time_mean"):
+        if column in df:
+            if "timing_source" in df:
+                df[column] = df[column].where(df["timing_source"] == "talent_phases")
+                if column in ("hpo_time", "hpo_time_mean"):
+                    values = pd.to_numeric(df[column], errors="coerce")
+                    df[column] = values.where(values > 0)
+            else:
+                df[column] = np.nan
     if "task" in df.columns:
         df = df[df["task"] == task]
     if hpo_mode is not None and "hpo_mode" in df.columns:
@@ -1791,21 +1777,13 @@ def method_ranking_bars(
     figsize: Optional[Tuple[int, int]] = None,
     out_dir: Optional[Path] = None,
 ) -> Optional[Path]:
-    """Bar chart of each method's mean rank for ``metric`` (1 = best), with ±
-    std error bars. Uses the SAME per-dataset ranks as :func:`rank_heatmap`
-    (one rank per dataset, via ``_rank_pivot``), so the matrix and this bar are
-    ordered identically. The lower whisker is clipped so it can never dip below
-    the best-possible rank of 1 (no impossible below-zero bars)."""
+    """Mean of the within-dataset ranks shown in the heatmap (1 = best)."""
     ranks = _rank_pivot(df, metric, higher_is_better)           # per-dataset; matches the matrix
     mean_rank = ranks.mean(axis=0).sort_values()               # lowest (best) first
-    std = ranks.std(axis=0).reindex(mean_rank.index).fillna(0.0).to_numpy()
-    mean = mean_rank.to_numpy()
-    lower = np.minimum(std, np.maximum(mean - 1.0, 0.0))        # never cross rank 1
-    yerr = np.vstack([lower, std])
     pm = _pretty_metric(metric)
     return _method_bar(
-        mean_rank, errs=yerr, value_fmt="{:.2f}",
-        title=f"{task_name} method ranking by {pm} (mean rank ± std across datasets; lower = better)",
+        mean_rank, value_fmt="{:.2f}",
+        title=f"{task_name} method ranking by {pm} (mean across datasets; lower = better)",
         ylabel=f"mean rank ({pm}; lower is better)",
         stem=f"{task_name.lower()}_ranking_{metric.lower()}",
         out_dir=out_dir, figsize=figsize,
@@ -1831,7 +1809,7 @@ def per_dataset_bars(
     if methods:
         sub = sub[sub["method"].isin(methods)]
     fig, ax = plt.subplots(figsize=figsize)
-    sns.barplot(data=sub, x="dataset", y=mean_col, hue="method", ax=ax,
+    sns.barplot(data=sub, x="dataset", y=mean_col, hue="method", ax=ax, errorbar=None,
                 order=_ds_sorted(sub["dataset"].astype(str).unique()))
     ax.set_xticklabels(ax.get_xticklabels(), rotation=45, ha="right")
     _style_dataset_axis(ax, "x")           # x ticks are datasets -> registry labels
@@ -2504,19 +2482,14 @@ def metric_bars(
     figsize: Optional[Tuple[int, int]] = None,
     out_dir: Optional[Path] = None,
 ) -> Optional[Path]:
-    """Bar chart of the ``agg`` (mean/median) of ``metric`` per method, sorted
-    best -> worst. The ``mean`` variant carries ± std error bars; when ``df``
-    is the per-fold frame that std is the **fold-level** std (pooled over all
-    dataset×fold observations of the method), not the across-dataset spread.
-    AUC bars start the y axis at ``min(0.5, lowest bar)`` and R² bars at 0."""
+    """Plot the mean or median metric per method, ordered best to worst."""
     col = _resolve_mean_column(df, metric)
     grp = df.groupby("method")[col]
     vals = grp.agg(agg).sort_values(ascending=not higher_is_better)
-    errs = grp.std() if agg == "mean" else None
     pm = _pretty_metric(metric)
-    ylabel = (f"{pm} (mean ± std)" if agg == "mean" else f"{pm} (median)")
+    ylabel = f"{pm} ({agg})"
     return _method_bar(
-        vals, errs=errs,
+        vals,
         title=f"{task_name}: {agg} {pm} per method",
         ylabel=ylabel,
         stem=f"{task_name.lower()}_bar_{agg}_{metric.lower()}",
@@ -2534,28 +2507,39 @@ def compute_time_bars(
     hpo_methods: Optional[Sequence[str]] = None,
     n_trials: int = 1,
 ) -> Optional[Path]:
-    """MEAN TOTAL compute time per method = train + predict, in seconds
-    (log y; fastest = greenest, left). Uses train + predict because in-context
-    models (TabPFN v1/v2/Real, Mitra) report ~0 train time -- their cost is at
-    predict -- so a train-only bar would drop them off a log axis. No error bars
-    (a ± band reads poorly on a log scale); the mean is printed above each bar.
-
-    Pass ``hpo_methods`` + ``n_trials`` to fold the hyperparameter-search cost
-    into the tunable methods' bars (the measured search time, or the archive estimate); the title
-    then reads "train + predict + HPO"."""
-    vals = _total_time(df, agg="mean", hpo_methods=hpo_methods, n_trials=n_trials)
-    if vals is None:
-        logger.warning("compute_time_bars: no train_time/predict_time columns")
-        return None
-    with_hpo = bool(hpo_methods)
-    cost = "train + predict + HPO (legacy estimates where unavailable)" if with_hpo else "train + predict"
-    return _method_bar(
-        vals, errs=None, logy=True, value_fmt="{:.1f}",
-        title=f"{task_name}: mean compute time per method ({cost}, seconds)",
-        ylabel="mean compute time per fold (s)",
-        stem=f"{task_name.lower()}_bar_compute_time",
-        out_dir=out_dir, figsize=figsize,
-    )
+    """Compare recorded fit/setup, test prediction and hyperparameter search per fold."""
+    phases = _timing_phases(df)
+    means = phases.groupby(df["method"]).mean().dropna(how="all")
+    stem = f"{task_name.lower()}_bar_compute_time"
+    if means.empty:
+        return _unmeasured_time_figure(task_name, stem, out_dir)
+    means = means.sort_values("predict_time")
+    fig, axes = plt.subplots(1, 3, sharey=True, figsize=figsize or (9, max(3, .32 * len(means) + 1.5)),
+                             layout="constrained")
+    positions = np.arange(len(means))
+    for ax, key, title, color in zip(
+        axes, means.columns, ("Fit / setup", "Test inference", "HPO search"),
+        ("#416c83", "#a85b20", "#577946"), strict=True,
+    ):
+        values = means[key]
+        present = values.notna()
+        ax.set_title(title)
+        ax.set_xlabel("Seconds per fold")
+        if present.any():
+            ax.barh(positions[present], values[present], color=color)
+            if (values == 0).any():
+                ax.scatter(np.zeros((values == 0).sum()), positions[values == 0], color=color, marker="|")
+            ax.set_xlim(left=0)
+        else:
+            measured = phases.notna().any(axis=1)
+            no_search = (key == "hpo_time" and "used_hpo" in df
+                         and df.loc[measured, "used_hpo"].eq(False).fillna(False).all())
+            ax.text(.5, .5, "No search run" if no_search else "No measurement",
+                    transform=ax.transAxes, ha="center", va="center")
+            ax.set_xticks([])
+    axes[0].set_yticks(positions, [_display_name(method) for method in means.index])
+    fig.suptitle(f"{task_name}: mean measured time by phase")
+    return _save(fig, out_dir, stem)
 
 
 def compute_time_boxplot(
@@ -2565,30 +2549,23 @@ def compute_time_boxplot(
     figsize: Optional[Tuple[int, int]] = None,
     out_dir: Optional[Path] = None,
 ) -> Optional[Path]:
-    """Box + strip of TOTAL compute time (fit + predict) per method, **log y**,
-    one point per (dataset, fold). Ordered fastest-mean first; foundation
-    names in red. The log axis is essential -- times span several orders of
-    magnitude across methods."""
-    if "train_time" in df.columns:
-        pt = df["predict_time"] if "predict_time" in df.columns else 0.0
-        total = df["train_time"].fillna(0.0) + (pt.fillna(0.0) if hasattr(pt, "fillna") else pt)
-    elif "train_time_mean" in df.columns:
-        pt = df["predict_time_mean"] if "predict_time_mean" in df.columns else 0.0
-        total = df["train_time_mean"].fillna(0.0) + (pt.fillna(0.0) if hasattr(pt, "fillna") else pt)
-    else:
-        logger.warning("compute_time_boxplot: no time columns")
-        return None
-    work = pd.DataFrame({"method": df["method"].to_numpy(), "t": total.to_numpy()})
-    work = work[work["t"] > 0]  # log axis can't show zeros
+    """Distribution of measured fit/setup plus held-out prediction time per fold."""
+    total = _timing_phases(df)[["fit_time", "predict_time"]].sum(axis=1, min_count=2)
+    work = pd.DataFrame({"method": df["method"], "t": total}).dropna()
+    if work.empty:
+        return _unmeasured_time_figure(task_name, f"{task_name.lower()}_box_compute_time", out_dir)
     order = work.groupby("method")["t"].mean().sort_values().index
     n_per_method = int(len(work) / max(work["method"].nunique(), 1))
     fig, ax = plt.subplots(figsize=figsize or _vbar_figsize(len(order)))
     sns.boxplot(data=work, x="method", y="t", order=order, color="#cfe8ff", ax=ax)
     sns.stripplot(data=work, x="method", y="t", order=order,
                   color="#1f4e79", size=_strip_size(n_per_method), alpha=0.6, ax=ax)
-    ax.set_yscale("log")
+    log_scale = (work["t"] > 0).all()
+    if log_scale:
+        ax.set_yscale("log")
     _style_method_axis(ax, connect=True)
-    ax.set_ylabel("compute time per fold (s, log)", fontsize=LABEL_FS, fontweight="bold")
+    unit = "s, log scale" if log_scale else "s"
+    ax.set_ylabel(f"Fit/setup + test inference ({unit})", fontsize=LABEL_FS, fontweight="bold")
     ax.set_xlabel("")
     ax.set_title(f"{task_name} compute-time distribution (fit + predict, fastest left)",
                  fontsize=TITLE_FS, fontweight="bold")
@@ -2691,11 +2668,10 @@ def hpo_improvement_bars(
         logger.warning("hpo_improvement_bars: need both HPO and NO_HPO rows")
         return None
     delta = (piv["HPO"] - piv["NO_HPO"]) * (1 if higher_is_better else -1)
-    per_method = delta.groupby("method").agg(["mean", "std"]).sort_values("mean")
+    per_method = delta.groupby("method").mean().sort_values()
     fig, ax = plt.subplots(figsize=figsize or _hbar_figsize(len(per_method)))
-    colors = ["#2ca02c" if v >= 0 else "#d62728" for v in per_method["mean"]]
-    ax.barh(per_method.index, per_method["mean"], xerr=per_method["std"].fillna(0),
-            color=colors, edgecolor="black", linewidth=EDGE_LW, error_kw={"alpha": 0.4})
+    colors = ["#2ca02c" if v >= 0 else "#d62728" for v in per_method]
+    ax.barh(per_method.index, per_method, color=colors, edgecolor="black", linewidth=EDGE_LW)
     ax.axvline(0, color="black", lw=1)
     ax.tick_params(labelsize=TICK_FS)
     _color_foundation_ticks(ax, axis="y")     # foundation names in crimson, like everywhere
@@ -2719,30 +2695,26 @@ def runtime_performance_scatter(
     hpo_methods: Optional[Sequence[str]] = None,
     n_trials: int = 1,
 ) -> Optional[Path]:
-    """Compute cost (train + predict, log x) vs mean metric -- the cost/quality
-    frontier. Foundation models are red stars, everything else blue circles.
-    To keep the figure legible, only the **notable** methods (all foundation
-    models + the well-known baselines in ``NOTABLE_METHODS``) are labelled, and
-    their names sit right next to their dot; the rest stay as unlabelled dots.
-
-    Pass ``hpo_methods`` + ``n_trials`` to put the full train + predict + HPO
-    cost on the x axis for the tunable methods (the measured search time, or the archive estimate)."""
+    """Compare scores and measured execution cost over the same available rows."""
     from matplotlib.lines import Line2D
 
     mean_col = _resolve_mean_column(df, metric)
-    total = _total_time(df, agg="mean", hpo_methods=hpo_methods, n_trials=n_trials)
-    if total is None:
-        logger.warning("runtime_performance_scatter: no time columns")
-        return None
-    perf = df.groupby("method")[mean_col].mean()
-    agg = (pd.DataFrame({"time": total, "perf": perf}).dropna()
-           .reset_index().rename(columns={"index": "method"}))
+    phases = _timing_phases(df)
+    if "used_hpo" in df:
+        phases.loc[df["used_hpo"].eq(False), "hpo_time"] = 0.0
+    total = phases.sum(axis=1, min_count=3)
+    timed = pd.DataFrame({"method": df["method"], "time": total, "perf": df[mean_col]}).dropna()
+    if timed.empty:
+        return _unmeasured_time_figure(task_name, f"{task_name.lower()}_cost_quality_{metric.lower()}", out_dir)
+    agg = timed.groupby("method", as_index=False)[["time", "perf"]].mean()
     agg = agg.sort_values("perf", ascending=not higher_is_better).reset_index(drop=True)
     fnd = _foundation_methods()
     notable = fnd | NOTABLE_METHODS
 
     fig, ax = plt.subplots(figsize=figsize or FIG_WIDE)
-    ax.set_xscale("log")
+    log_scale = (agg["time"] > 0).all()
+    if log_scale:
+        ax.set_xscale("log")
     for r in agg.itertuples():
         is_f = r.method in fnd
         ax.scatter(r.time, r.perf, s=PT_FND if is_f else PT_NORMAL,
@@ -2753,15 +2725,10 @@ def runtime_performance_scatter(
 
     ax.grid(True, which="both", alpha=0.25)
     pm = _pretty_metric(metric)
-    _with_hpo = bool(hpo_methods)
-    _cost = "train + predict + HPO (legacy estimates where unavailable)" if _with_hpo else "train + predict"
-    # x = MEAN compute time across folds/datasets; y = MEAN of the metric.
-    # State both on the axes so it is unambiguous.
-    ax.set_xlabel(f"mean compute time per fold — {_cost} (s, log scale)",
-                  fontsize=LABEL_FS, fontweight="bold")
-    ax.set_ylabel(f"mean {pm}", fontsize=LABEL_FS, fontweight="bold")
-    ax.set_title(f"{task_name}: mean {pm} vs mean compute cost ({_cost})",
-                 fontsize=TITLE_FS, fontweight="bold")
+    unit = "s, log scale" if log_scale else "s"
+    ax.set_xlabel(f"Mean fit/setup + test inference + any HPO per fold ({unit})", fontsize=LABEL_FS)
+    ax.set_ylabel(f"Mean {pm} on timed folds", fontsize=LABEL_FS)
+    ax.set_title(f"{task_name}: {pm} and measured compute cost", fontsize=TITLE_FS, fontweight="bold")
     ax.legend(handles=[
         Line2D([0], [0], marker="*", color="w", markerfacecolor="crimson",
                markeredgecolor="black", markersize=14, label="foundation model"),
@@ -2775,7 +2742,7 @@ def runtime_performance_scatter(
     fig.canvas.draw()
     renderer = fig.canvas.get_renderer()
     area = ax.get_window_extent(renderer)
-    data = agg.loc[agg["time"] > 0]
+    data = agg
     points = ax.transData.transform(data[["time", "perf"]].to_numpy())
     occupied = [(x - 8, y - 8, x + 8, y + 8) for x, y in points]
     occupied.append(tuple(ax.get_legend().get_window_extent(renderer).extents))
@@ -3151,7 +3118,7 @@ _LGD_METRIC_ORDER = ["R2", "RMSE", "MAE", "Spearman_Corr", "Pearson_Corr"]
 
 def _summary_text(df: pd.DataFrame, *, task_name: str, metric_order, sort_by, higher_is_better) -> str:
     """Shared core: one row per method, one column per metric (mean across all
-    fold×dataset observations), plus the MEDIAN compute time. All-NaN columns
+    fold×dataset observations), plus means for measured timing phases. All-NaN columns
     (a metric the task never emits) are dropped, so PD tables carry no orphan
     regression columns and vice versa."""
     present: Dict[str, str] = {}
@@ -3168,9 +3135,12 @@ def _summary_text(df: pd.DataFrame, *, task_name: str, metric_order, sort_by, hi
     table = pd.DataFrame({_pretty_metric(n): df.groupby("method")[present[n]].mean()
                           for n in names})
     table = table.dropna(axis=1, how="all")   # drop metrics this task never emits
-    total = _total_time(df, agg="mean")
-    if total is not None:
-        table["time_s (mean)"] = total
+    labels = {"fit_time": "Fit/setup (s)", "parameter_training_time": "Parameter training (s)",
+              "predict_time": "Test inference (s)", "hpo_time": "HPO search (s)"}
+    phase_means = _timing_phases(df, labels).groupby(df["method"]).mean()
+    for key, label in labels.items():
+        if phase_means[key].notna().any():
+            table[label] = phase_means[key]
 
     if sort_by and _pretty_metric(sort_by) in table.columns:
         table = table.sort_values(_pretty_metric(sort_by), ascending=not higher_is_better)
@@ -3179,7 +3149,7 @@ def _summary_text(df: pd.DataFrame, *, task_name: str, metric_order, sort_by, hi
 
     header = (f"{task_name} — mean of every metric per method   "
               f"(datasets: {df['dataset'].nunique()}, methods: {df['method'].nunique()})")
-    text = header + "\n" + "=" * max(len(header), 64) + "\n" + table.round(4).to_string()
+    text = header + "\n" + "=" * max(len(header), 64) + "\n" + table.round(4).to_string(na_rep="—")
     print(text)
     return text
 
@@ -3458,38 +3428,24 @@ def _pretty_metric(metric: str) -> str:
     return _METRIC_PRETTY.get(str(metric).upper(), str(metric))
 
 
-def _total_time(
-    df: pd.DataFrame,
-    agg: str = "mean",
-    *,
-    hpo_methods: Optional[Sequence[str]] = None,
-    n_trials: int = 1,
-) -> Optional[pd.Series]:
-    """Aggregate final fit and prediction times, including HPO when requested.
+def _timing_phases(df: pd.DataFrame, keys=("fit_time", "predict_time", "hpo_time")) -> pd.DataFrame:
+    """Only native, instrumented phases qualify for timing comparisons."""
+    phases = pd.DataFrame(index=df.index)
+    measured = df.get("timing_source", pd.Series("", index=df.index)).eq("talent_phases")
+    for key in keys:
+        column = key if key in df else key + "_mean"
+        values = pd.to_numeric(df.get(column, pd.Series(np.nan, index=df.index)), errors="coerce")
+        valid = values.gt(0) if key == "hpo_time" else values.ge(0)
+        phases[key] = values.where(measured & np.isfinite(values) & valid)
+    return phases
 
-    Native search times take precedence. Archives predating the HPO timer use
-    the historical trial-count estimate only when requested by the caller.
-    """
-    if "train_time" in df.columns:                 # per-fold frame
-        train = df["train_time"].fillna(0.0)
-        pt = df["predict_time"] if "predict_time" in df.columns else 0.0
-    elif "train_time_mean" in df.columns:           # per-method frame
-        train = df["train_time_mean"].fillna(0.0)
-        pt = df["predict_time_mean"] if "predict_time_mean" in df.columns else 0.0
-    else:
-        return None
-    predict = pt.fillna(0.0) if hasattr(pt, "fillna") else pt
-    if hpo_methods:
-        hp = set(hpo_methods)
-        factor = df["method"].map(lambda m: max(1, n_trials) if m in hp else 1)
-        estimate = train * (factor - 1)
-        if "used_hpo" in df:
-            estimate = estimate.where(df["used_hpo"], 0.0)
-        key = "hpo_time" if "train_time" in df.columns else "hpo_time_mean"
-        search = df[key].fillna(estimate) if key in df else estimate
-        train = train + search
-    total = train + predict
-    return total.groupby(df["method"]).agg(agg).sort_values()
+
+def _unmeasured_time_figure(task_name, stem, out_dir):
+    fig, ax = plt.subplots(figsize=(6.8, 1.7), layout="constrained")
+    ax.set_axis_off()
+    ax.text(.5, .5, f"{task_name}: no native TALENT timing available for this selection.",
+            transform=ax.transAxes, ha="center", va="center", fontsize=11)
+    return _save(fig, out_dir, stem)
 
 
 def _save(fig: plt.Figure, out_dir: Optional[Path], stem: str) -> Optional[Path]:
