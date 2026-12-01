@@ -45,28 +45,34 @@ def vehicle_results(folder=OUTPUT):
 
 def plot_vehicle(frame, out_dir):
     wide = frame.pivot(index=["fold", "context"], columns="model", values="auc")
-    fig, (ax, delta) = plt.subplots(1, 2, figsize=(11, 5), layout="constrained")
     means = wide.groupby("context").mean()
-    differences = wide.sub(wide["TabPFNv2"], axis=0).groupby("context").mean()
-    for name, style, color in (
-        ("TabPFNv2", "o-", "#0072B2"),
-        ("Real-TabPFN", "s--", "#D55E00"),
-        ("TabPFNv2 + extra labels", "^:", "#009E73"),
-    ):
-        ax.plot(means.index, means[name], style, color=color, label=name)
-        if name != "TabPFNv2":
-            delta.plot(differences.index, differences[name], style, color=color)
-    delta.axhline(0, color="0.5", lw=0.8)
-    for panel in (ax, delta):
-        panel.set_xscale("log", base=2)
-        panel.set_xticks(SIZES, labels=SIZES)
-        panel.set_xlabel("Base labelled context (rows)")
-    ax.set_ylabel("Mean held-out AUC")
-    delta.set_ylabel("AUC gain over TabPFNv2")
-    ax.set_title("Held-out discrimination")
-    delta.set_title("Paired change in AUC")
-    fig.suptitle("Vehicle Loan · Effect of labelled context", fontweight="bold")
-    fig.legend(*ax.get_legend_handles_labels(), loc="outside lower center", ncol=3, frameon=False)
+    changes = wide.sub(wide["TabPFNv2"], axis=0)
+    differences = changes.groupby("context").mean()
+    fig, axes = plt.subplots(1, 2, sharex=True, figsize=(9.6, 4.5), layout="constrained")
+    checks = [
+        ("TabPFNv2 + extra labels", f"TabPFN v2 with {HEAD_START} extra labels", "#28788a"),
+        ("Real-TabPFN", "Real-TabPFN with the same labels", "#ac5360"),
+    ]
+    for ax, (model, title, color) in zip(axes, checks):
+        for size in means.index:
+            obs = changes.xs(size, level="context")[model]
+            ax.scatter(np.repeat(size, len(obs)), obs, s=22, facecolor="white", edgecolor=color,
+                       lw=.75, zorder=2)
+        ax.plot(means.index, differences[model], color=color, lw=1.7, marker="D", ms=5, zorder=3)
+        ax.axhline(0, color=".45", linestyle="--", lw=.85, zorder=1)
+        ax.set_xscale("log", base=2)
+        ax.set_xticks(means.index, labels=means.index.astype(str))
+        ax.set_title(title, fontsize=11, fontweight="bold")
+        ax.grid(axis="x", visible=False)
+    for ax in axes:
+        ax.set_ylabel("AUC difference from TabPFN v2", fontsize=10)
+        ax.set_xlabel("Baseline labelled training rows", fontsize=10)
+    fig.suptitle("Vehicle Loan · Does an advantage emerge with few labels?", fontweight="bold")
+    from matplotlib.lines import Line2D
+    fig.legend(handles=[
+        Line2D([], [], marker="o", mfc="white", mec=".4", ls="", label="One paired fold"),
+        Line2D([], [], marker="D", color=".25", lw=1.5, label="Mean of five paired folds"),
+    ], loc="outside lower center", ncol=2, frameon=False, fontsize=10)
     _save(fig, out_dir, "pd_vehicle_context_checks")
     return means.join(
         differences[["Real-TabPFN", "TabPFNv2 + extra labels"]].add_prefix("Difference: ")
@@ -99,23 +105,49 @@ def add_hmeq_ablation(frame, folder):
 
 
 def plot_hmeq(scores, out_dir):
-    fig, ax = plt.subplots(figsize=(10, max(5, .47 * scores.model.nunique() + 2.2)), layout="constrained")
-    names = {
-        "tabpfn_v3_5": "TabPFN-3.5",
-        "LogReg": "Logistic regression",
-        "catboost": "CatBoost",
-    }
-    for i, (_, values) in enumerate(scores.groupby("model", sort=False).auc):
-        ax.scatter(values, i + np.linspace(-.13, .13, len(values)), s=35, color="#0072B2",
-                   alpha=.72, label="Outer fold" if i == 0 else None)
-        ax.scatter(values.mean(), i, s=48, marker="D", color="#233343", label="Fold mean" if i == 0 else None)
-    ax.set_yticks(
-        range(scores.model.nunique()), labels=[names.get(m, m) for m in scores.model.unique()]
-    )
-    ax.invert_yaxis()
-    ax.set_title("HMEQ · Held-out discrimination under the feature checks")
-    ax.set_xlabel("Held-out AUC")
-    ax.axvline(.5, ls="--", lw=1, color="0.4", label="Chance (0.5)")
-    ax.grid(axis="y", visible=False)
-    fig.legend(loc="outside lower center", ncol=3, frameon=False)
+    """Distinguish model comparisons, held-out restrictions and genuine refits."""
+    groups = [
+        ("Benchmark predictions", [
+            ("tabpfn_v3_5", "TabPFN-3.5"), ("catboost", "CatBoost"), ("LogReg", "Logistic regression")]),
+        ("Same TabPFN-3.5, different test rows", [
+            ("TabPFN-3.5: near matches excluded", "Near matches excluded"),
+            ("TabPFN-3.5: DEBTINC present", "Debt-to-income recorded"),
+            ("TabPFN-3.5: DEBTINC missing", "Debt-to-income missing")]),
+        ("Feature and label controls", [
+            ("Boosting: All features", "Boosting · all features"),
+            ("Boosting: Without DEBTINC", "Boosting · omit debt-to-income"),
+            ("Boosting: Missingness only", "Boosting · missingness flags only"),
+            ("DEBTINC missing indicator", "Debt-to-income missing flag alone"),
+            ("Boosting: Shuffled training labels", "Boosting · shuffle training labels")]),
+        ("Paired TabPFN-3.5 refits", [
+            ("TabPFN-3.5 refit: all features", "Fit with all features"),
+            ("TabPFN-3.5 refit: without DEBTINC", "Refit without debt-to-income")]),
+    ]
+    entries = [(heading, [(model, label) for model, label in items if model in set(scores.model)])
+               for heading, items in groups]
+    entries = [(heading, items) for heading, items in entries if items]
+    if not entries:
+        return
+    fig, axes = plt.subplots(len(entries), 1, sharex=True, figsize=(8.6, 1.1 + .43 * len(set(scores.model))
+                                                                   + .68 * len(entries)),
+                             height_ratios=[len(items) for _, items in entries], layout="constrained")
+    for ax, (heading, items) in zip(np.atleast_1d(axes), entries):
+        for y, (model, label) in enumerate(items):
+            vals = scores.loc[scores.model.eq(model), "auc"].dropna()
+            ax.scatter(vals, y + np.linspace(-.12, .12, len(vals)), s=21, facecolor="white",
+                       edgecolor="#277686", lw=.8, zorder=3)
+            ax.scatter(vals.mean(), y, s=32, marker="D", color="#283f52", zorder=4)
+            ax.text(1.015, y, f"{vals.mean():.4f}", va="center", fontsize=9,
+                    transform=ax.get_yaxis_transform())
+        ax.set_yticks(range(len(items)), labels=[label for _, label in items])
+        ax.set_ylim(len(items)-.45, -.55)
+        ax.set_title(heading, loc="left", fontsize=10, fontweight="bold")
+        ax.axvline(.5, ls="--", lw=.8, color=".45")
+        ax.grid(axis="y", visible=False)
+    fig.suptitle("HMEQ · Can near matches or missing values explain the high AUC?", fontweight="bold")
+    axes[-1].set_xlabel("Held-out AUC (0.5 = chance)")
+    from matplotlib.lines import Line2D
+    fig.legend(handles=[Line2D([], [], ls="", marker="o", mec="#277686", mfc="white", label="One fold"),
+                        Line2D([], [], ls="", marker="D", color="#283f52", label="Mean across folds")],
+               loc="outside lower center", ncol=2, frameon=False)
     _save(fig, out_dir, "pd_hmeq_audit")

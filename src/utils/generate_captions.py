@@ -208,7 +208,7 @@ def latex_caption_block(stem: str, label_stem: Optional[str] = None) -> str:
             caption += " Each method uses its available datasets; coverage can differ between methods."
         if parts[1].endswith("_stats"):
             if "_pama" in stem:
-                caption += " Only folds with scores for every learner are included. The foundation-model share counts each fold once."
+                caption += " The denominator is the number of dataset-folds shared by the learners in the complete dataset roster. The foundation-model share counts each fold once."
             elif stem.endswith("_stat_effects"):
                 caption += " Each method is compared on its available matched datasets."
             else:
@@ -257,12 +257,28 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
                    + f" for {TASK_NAME[g[0]]}. Each panel is one dataset. Lines join observed "
                    "fold means for the same method. All panels use the same axes."),
     ))
+    R.append((
+        r"^(pd|lgd)_normalized_(auc|r2)$",
+        lambda g: ((S_MATRIX, _metric_rank(g[1]), 6),
+                   f"Normalized {METRIC_DISPLAY[g[1]]} across {TASK_NAME[g[0]]} datasets. "
+                   "TabArena's dataset normalization uses five-fold means and anchors the scale "
+                   "at the median method (0) and best method (1), clipping worse scores at zero. "
+                   "The score denominator has a floor of 0.00001. The open circle is the mean across "
+                   "datasets, the diamond the median and the line the interquartile range. "
+                   "The right-hand count gives eligible datasets for each method."),
+    ))
+    R.append((
+        r"^pd_prevalence_endpoints_auc$",
+        lambda g: ((S_PERDS, -1, 1), "Change in held-out AUC from the rarest to the highest observed "
+                   "default prevalence within each dataset. Positive differences indicate lower "
+                   "discrimination at the rarest prevalence. Each colour identifies one method."),
+    ))
     stat_descriptions = {
         "effects": "Signed score differences from the named reference. Each point compares the two methods on one dataset. Diamonds mark median differences. Positive values favour the method on the vertical axis.",
         "omnibus": "Omnibus tests of equal model performance across the shared dataset panel. Points are unrounded p-values. The dashed line marks 0.05. The Iman–Davenport result is the F approximation to Friedman’s statistic.",
-        "holm": "Number of method pairs reaching the 5% threshold before and after Holm adjustment. Wilcoxon signed-rank and paired t-tests compare scores on matched datasets. Holm is applied separately to each family of all pairwise tests.",
+        "holm": "Number of method pairs reaching the 5% threshold before and after Holm adjustment. The primary signed-rank comparison and the paired t-test sensitivity use paired dataset scores. Holm is applied separately to each family of all pairwise tests.",
         "control": "Holm-adjusted p-values for rank comparisons with the selected foundation-model control. Each point represents one competing family representative. The dashed line marks 0.05.",
-        "probability": "Bayesian signed-rank comparison of paired dataset scores. Segments give posterior mass for the first model scoring higher, practical equivalence within 0.01 score units, and the second model scoring higher. Each comparison sums to 100%.",
+        "probability": "Bayesian signed-rank comparison of paired dataset scores. Segments show posterior mean signed-rank mass below, inside and above the ±0.01 equivalence region for Walsh averages of paired differences (pairwise averages of dataset effects). Each comparison sums to 100%.",
     }
     R.append((
         r"^(pd|lgd)_stat_(effects|omnibus|holm|control|probability)$",
@@ -364,7 +380,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
             (S_MATRIX, _metric_rank(g[1]), _VIEW["ranking"]),
             _with_foundation_note(
                 f"Mean rank of each method across {TASK_NAME[g[0]]} datasets, based on {METRIC_DISPLAY[g[1]]}. "
-                "Lower ranks are better. Whiskers run from the 25th to the 75th percentile of the dataset ranks. Bar fill identifies the model class."
+                "Lower ranks are better. The open circle shows the mean and the filled diamond the median. Lines span the middle 50% of ranks and collapse to a point when both quartiles agree. The number beside each method gives its observed dataset count."
             ),
         ),
     ))
@@ -425,13 +441,10 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         r"^(pd|lgd)_cost_by_phase$",
         lambda g: (
             (S_COMPUTE, 0, 1),
-            _with_foundation_note(
-                f"Mean measured seconds per {TASK_NAME[g[0]]} evaluation fold, split into "
-                "hyperparameter search, final fit or in-context setup, and held-out inference. "
-                "The fourth bar sums the three stages when all are known. Durations use a logarithmic axis. "
-                "\"none\" marks a method that runs no search. Hatched bars were measured on CPU, "
-                "the remainder on one NVIDIA H100 GPU, so absolute times are not hardware-matched."
-            ),
+            f"Mean and median measured seconds per {TASK_NAME[g[0]]} evaluation fold for search, final fit or context "
+            "setup, held-out inference and their total. Each fold's three stages are added before summarizing. "
+            "None indicates a skipped search. Unknown durations are marked unavailable. Both panels use the same "
+            "logarithmic scale. Hatched bars denote CPU measurements and solid bars the H100 deployment.",
         ),
     ))
     R.append((
@@ -449,23 +462,30 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
 
     # ---- cost / quality ----
     R.append((
-        rf"^(pd|lgd)_cost_quality_({M})$",
+        rf"^(pd|lgd)_cost_quality_(normalized_)?({M})$",
         lambda g: (
-            (S_COSTQ, _metric_rank(g[1]), 0),
-            f"Each point compares a method's mean {METRIC_DISPLAY[g[1]]} on {TASK_NAME[g[0]]} datasets "
-            "with mean fit or setup, held-out test prediction and any search time on the same timed folds. "
-            "Red stars denote foundation models.",
+            (S_COSTQ, _metric_rank(g[2]), int(bool(g[1]))),
+            f"Measured compute and {'normalized ' if g[1] else ''}{METRIC_DISPLAY[g[2]]} on "
+            f"{TASK_NAME[g[0]]} datasets shared by all timed methods. Left and right panels summarize "
+            "the mean and median respectively. The horizontal axis summarizes fold-level sums of "
+            "search, fit or setup, and test prediction. The vertical axis summarizes per-dataset scores. "
+            + ("Normalization uses all methods with five folds on each dataset. " if g[1] else "")
+            + "The dashed frontier identifies the best score attainable at each observed time budget. "
+            "Numbers refer to the key. Red marks foundation models on H100 and blue marks CPU baselines.",
         ),
     ))
 
     # ---- foundation-vs-baseline head-to-head ----
     R.append((r"^pd_vehicle_context_checks$", lambda g: ((S_HEAD, 8, 0),
-        "Vehicle Loan AUC on fixed borrower panels across five folds. The two checkpoints use "
-        "identical nested contexts. The third series adds 96 labels to the TabPFNv2 context. "
-        "The right panel gives paired differences relative to the ordinary TabPFNv2 context.")))
+        "Vehicle Loan change in held-out AUC relative to TabPFN v2 on identical test rows in each fold. "
+        "The left panel adds 96 labelled training examples to the same checkpoint. The right panel changes "
+        "to Real-TabPFN at the same context size. Open circles are paired fold differences and diamonds "
+        "are five-fold means. The panels use different vertical scales. Positive values favour the intervention.")))
     R.append((r"^pd_hmeq_audit$", lambda g: ((S_HEAD, 8, 1),
-        "HMEQ held-out AUC for the selected Experiment 1 predictions and available diagnostic refits. Circles show individual "
-        "folds and diamonds show means. The missingness and shuffled-label controls use the same test folds.")))
+        "HMEQ held-out AUC for benchmark predictions, test-row restrictions and diagnostic controls. "
+        "Restricting test rows keeps the fitted TabPFN-3.5 model fixed. The boosting controls refit after "
+        "removing features or shuffling training labels. Open circles represent folds, diamonds their mean, "
+        "and the dashed line is chance discrimination. Paired TabPFN-3.5 refits appear when available.")))
     R.append((
         r"^(pd|lgd)_paired_foundation_gains_(auc|r2)$",
         lambda g: (
@@ -631,7 +651,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
             (S_STAT, 0, 0),
             _with_foundation_note(
                 f"Share of {TASK_NAME[g[0]]} dataset-folds on which each method attains the "
-                f"highest {PRIMARY_METRIC[g[0]]} (PAMA). Labels give the share and number of winning folds. "
+                f"highest {PRIMARY_METRIC[g[0]]} (fold-level adaptation of PAMA). Labels give the share and number of winning folds. "
                 "Methods tied for the highest score each receive a win."
             ),
         ),
@@ -642,7 +662,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
             (S_STAT, 0, 1),
             _with_foundation_note(
                 f"Share of {TASK_NAME[g[0]]} dataset-folds with the highest {PRIMARY_METRIC[g[0]]} "
-                "among the compared learners (PAMA). Only methods with at least two winning "
+                "among learners on the common panel (a fold-level adaptation of PAMA). Only methods with at least two winning "
                 "folds are shown. Methods tied for the highest score each receive a win."
             ),
         ),
@@ -674,7 +694,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
             (S_STAT, 3, 0),
             _with_foundation_note(
                 f"Pairwise comparison of method ranks by {PRIMARY_METRIC[g[0]]} across {TASK_NAME[g[0]]} datasets. "
-                r"Cells show Shaffer-adjusted \(p\)-values. Green marks differences significant at the 5 percent level."
+                r"Cells show Shaffer-adjusted \(p\)-values. Shaded cells mark differences at the 5 percent level. Values below 0.001 are displayed as such."
             ),
         ),
     ))
@@ -715,7 +735,7 @@ def _curve_caption(g) -> str:
     notes = [f"{METRIC_DISPLAY[g[2]]} versus {sweep} for {TASK_NAME[g[0]]}. "
              "Curves average scores over the available evaluation folds at each setting."]
     if g[3]:
-        notes.append("Values are normalized to each method's best observed value over the sweep.")
+        notes.append("Each mean score is a percentage of that method's largest positive mean in the sweep (100%). Negative scores retain their sign.")
     smooth_variant = _smooth_variant(g[4])
     if smooth_variant:
         notes.append(_SMOOTH_CAPTION.get(smooth_variant, _SMOOTH_CAPTION["standard"]))
@@ -723,9 +743,9 @@ def _curve_caption(g) -> str:
         notes.append("Markers show the unsmoothed sweep values.")
     if g[5]:
         if learning:
-            notes.append("The inset repeats the low-data end of the sweep.")
+            notes.append("The right-hand inset repeats the shaded low-data range at a larger scale.")
         else:
-            notes.append("The inset repeats the severe-imbalance end of the sweep.")
+            notes.append("The right-hand inset repeats the shaded rare-default range at a larger scale.")
     if len(g) > 6 and g[6]:
         notes.append("The horizontal axis uses a logarithmic scale.")
     return " ".join(notes)

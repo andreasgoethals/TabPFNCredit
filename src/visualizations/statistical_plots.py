@@ -17,12 +17,16 @@ def paired_differences(scores, reference, metric, task, folder):
     if medians.empty:
         return
     fig, ax = plt.subplots(figsize=(10, max(4, .31 * len(medians) + 2.2)), layout="constrained")
+    reference_count = scores[reference].count()
     for y, method in enumerate(medians.index):
         values = differences[method].dropna()
-        ax.scatter(values, np.full(len(values), y), s=16, alpha=.5, color=method_class_color(method),
+        ax.scatter(values, np.full(len(values), y), s=18, alpha=.7, color=method_class_color(method),
                    label="Dataset" if y == 0 else None)
         ax.scatter(medians[method], y, color="#263746", marker="D", s=32,
                    label="Median" if y == 0 else None)
+        if len(values) < reference_count:
+            ax.text(1.01, y, f"n = {len(values)}/{reference_count}", transform=ax.get_yaxis_transform(),
+                    va="center", color="0.35", fontsize=9)
     ax.axvline(0, color="0.4", lw=1, ls="--")
     ax.set_yticks(range(len(medians)), [display_name(m) for m in medians.index])
     ax.set_xlabel(f"Paired difference in {_pretty_metric(metric)} (method minus {display_name(reference)})")
@@ -81,9 +85,9 @@ def probability_regions(rows, task, metric, folder):
     frame = pd.DataFrame.from_dict(rows, orient="index")
     fig, ax = plt.subplots(figsize=(10, max(3.6, .48 * len(frame) + 2.3)), layout="constrained")
     left = np.zeros(len(frame))
-    for key, label, colour in (("P_right", "First model higher", "#0072B2"),
-                               ("P_rope", "Practically equivalent", "#c5cbd0"),
-                               ("P_left", "Second model higher", "#D55E00")):
+    for key, label, colour in (("P_right", "First model above margin", "#0072B2"),
+                               ("P_rope", "Within margin", "#c5cbd0"),
+                               ("P_left", "Second model above margin", "#D55E00")):
         percent = frame[key].to_numpy() * 100
         ax.barh(frame.index, percent, left=left, color=colour, height=.56, label=label)
         for y, (start, width) in enumerate(zip(left, percent)):
@@ -92,7 +96,7 @@ def probability_regions(rows, task, metric, folder):
                         color="#233343" if key == "P_rope" else "white")
         left += percent
     ax.set_xlim(0, 100)
-    ax.set_xlabel("Posterior probability (%)")
+    ax.set_xlabel("Posterior mean signed-rank mass (%)")
     ax.set_title(f"{task} · Practical differences in {_pretty_metric(metric)} (equivalence ±{frame.rope.iloc[0]:g})")
     fig.legend(loc="outside lower center", ncol=3, frameon=False)
     ax.grid(False)
