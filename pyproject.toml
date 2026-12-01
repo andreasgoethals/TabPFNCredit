@@ -34,7 +34,7 @@ classifiers = [
 # The paper, preflight and revision container locks are in config/vsc/.
 dependencies = [
     # New runs use explicit Causilo releases and native timing. Deployed images retain their own locks.
-    "TALENT @ git+https://github.com/andreasgoethals/TALENT@bbf592de2b82a54902f91e9d4aa8baa79a5cca48",
+    "TALENT @ git+https://github.com/andreasgoethals/TALENT@1be366aeed6ceb916045d7404adea97abcad8c93",
 
     # ---- Core scientific stack (TALENT floors) ----
     "numpy>=1.26.4",

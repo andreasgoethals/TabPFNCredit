@@ -169,8 +169,6 @@ _NUM_WORDS = {2: "two", 3: "three", 4: "four", 5: "five",
 _SINGLE_SPLIT_REWRITES = {
     "Cell values are five-fold means":
         "Cell values are single-split scores (this experiment runs one fold)",
-    "whiskers show pooled fold-level standard deviations":
-        "whiskers show across-dataset standard deviations of the single-split scores",
     "Boxes summarize fold-level scores, and overlaid points show dataset means":
         "Boxes summarize the single-split per-dataset scores",
 }
@@ -245,8 +243,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         (r"^audit_experiment(\d+)_(pd|lgd)_sweep(?:_detail)?$", lambda g: (
             (S_DATA, int(g[0]), 3, g[1]), f"Experiment {g[0]} performance for {TASK_NAME[g[1]]}. "
             f"Each line shows a method's mean {'AUC' if g[1] == 'pd' else '$R^2$'} "
-            f"at each {'dataset size' if g[0] == '2' else 'minority-class proportion'}. "
-            "Shading spans one standard deviation across contributing datasets.")),
+            f"across available datasets at each {'dataset size' if g[0] == '2' else 'minority-class proportion'}.")),
     ])
 
     # ---- data exploration ----
@@ -254,20 +251,20 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         r"^(pd|lgd)_dataset_sizes$",
         lambda g: (
             (S_DATA, 0, g[0]),
-            f"Number of observations per processed {TASK_NAME[g[0]]} portfolio. "
+            f"Number of observations per processed {TASK_NAME[g[0]]} dataset. "
             "Bar lengths use a logarithmic scale and labels give the exact row counts.",
         ),
     ))
     R.append((
         r"^(pd|lgd)_target_balance$",
         lambda g: ((S_DATA, 1, g[0]), "Observed default rate in each processed probability-of-default "
-                  "portfolio. Bars give the percentage of observations labeled as defaults."),
+                  "dataset. Bars give the percentage of observations labeled as defaults."),
     ))
     R.append((
         r"^(pd|lgd)_target_hists$",
         lambda g: (
             (S_DATA, 1, g[0]),
-            "Distribution of realized loss given default (LGD) in each processed portfolio. "
+            "Distribution of realized loss given default (LGD) in each processed dataset. "
             "Histograms and red density curves show individual losses. Vertical lines mark the mean and median.",
         ),
     ))
@@ -291,9 +288,9 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         r"^processed_dataset_overview_slide$",
         lambda g: (
             (S_DATA, 9, "overview"),
-            "Portfolio size, number of processed features and percentage of defaults across "
+            "Dataset size, number of processed features and percentage of defaults across "
             "the credit benchmark. Colors distinguish probability-of-default and loss-given-default "
-            "portfolios. Default percentages apply to the classification portfolios.",
+            "datasets. Default percentages apply to the classification datasets.",
         ),
     ))
 
@@ -303,7 +300,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_MATRIX, _metric_rank(g[1]), _VIEW["heatmap"]),
             _with_foundation_note(
-                f"{METRIC_DISPLAY[g[1]]} by portfolio and method for {TASK_NAME[g[0]]}. "
+                f"{METRIC_DISPLAY[g[1]]} by dataset and method for {TASK_NAME[g[0]]}. "
                 "Cell values are five-fold means; method columns are ordered best to worst."
             ),
         ),
@@ -313,9 +310,8 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_MATRIX, _metric_rank(g[1]), _VIEW["bar_mean"]),
             _with_foundation_note(
-                f"Mean {METRIC_DISPLAY[g[1]]} for each method on {TASK_NAME[g[0]]} portfolios. "
-                "Bars are ordered best to worst; whiskers show pooled fold-level standard "
-                "deviations. Bar fill encodes the model class."
+                f"Mean {METRIC_DISPLAY[g[1]]} for each method on {TASK_NAME[g[0]]} datasets. "
+                "Bars are ordered best to worst. Bar fill encodes the model class."
             ),
         ),
     ))
@@ -324,7 +320,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_MATRIX, _metric_rank(g[1]), _VIEW["box"]),
             _with_foundation_note(
-                f"Distribution of {METRIC_DISPLAY[g[1]]} for each method on {TASK_NAME[g[0]]} portfolios. "
+                f"Distribution of {METRIC_DISPLAY[g[1]]} for each method on {TASK_NAME[g[0]]} datasets. "
                 "Boxes summarize fold-level scores, and overlaid points show dataset means."
             ),
         ),
@@ -334,7 +330,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_MATRIX, _metric_rank(g[1]), _VIEW["rank_matrix"]),
             _with_foundation_note(
-                f"Within-portfolio method ranks by {METRIC_DISPLAY[g[1]]} for {TASK_NAME[g[0]]}. "
+                f"Within-dataset method ranks by {METRIC_DISPLAY[g[1]]} for {TASK_NAME[g[0]]}. "
                 "Lower ranks are better; columns follow average rank across datasets."
             ),
         ),
@@ -344,9 +340,8 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_MATRIX, _metric_rank(g[1]), _VIEW["ranking"]),
             _with_foundation_note(
-                f"Mean rank of each method across {TASK_NAME[g[0]]} portfolios, based on {METRIC_DISPLAY[g[1]]}. "
-                "Lower ranks are better; whiskers show the standard deviation of per-dataset "
-                "ranks. Bar fill encodes the model class."
+                f"Mean rank of each method across {TASK_NAME[g[0]]} datasets, based on {METRIC_DISPLAY[g[1]]}. "
+                "Lower ranks are better. Bar fill encodes the model class."
             ),
         ),
     ))
@@ -355,7 +350,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_MATRIX, _metric_rank(g[1]), _VIEW["rank_box"]),
             _with_foundation_note(
-                f"Variation in each method's {METRIC_DISPLAY[g[1]]} rank across {TASK_NAME[g[0]]} portfolios. "
+                f"Variation in each method's {METRIC_DISPLAY[g[1]]} rank across {TASK_NAME[g[0]]} datasets. "
                 "Lower ranks are better; boxes show the distribution of ranks across datasets."
             ),
         ),
@@ -368,22 +363,28 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
             (S_HPO, _metric_rank(g[1]), 0),
             _with_foundation_note(
                 f"Change in {METRIC_DISPLAY[g[1]]} after hyperparameter tuning on {TASK_NAME[g[0]]} "
-                "portfolios. Bars show mean paired improvements across portfolios and whiskers show "
-                "one standard deviation. Positive values favor tuning."
+                "datasets. Bars show mean paired improvements across datasets. Positive values favor tuning."
             ),
         ),
     ))
 
     # ---- compute time ----
     R.append((
+        r"^(pd|lgd)_inference_per_1000$",
+        lambda g: (
+            (S_COMPUTE, 3, 0),
+            f"Median held-out prediction time per 1,000 test rows in {TASK_NAME[g[0]]}. "
+            "Each cell summarizes five measured folds on one dataset. Grey cells have no measurement. "
+            "Times scale the observed batch duration by its row count.",
+        ),
+    ))
+    R.append((
         r"^(pd|lgd)_bar_compute_time$",
         lambda g: (
             (S_COMPUTE, 0, 0),
-            _with_foundation_note(
-                f"Mean computation time in seconds per {TASK_NAME[g[0]]} evaluation fold, ordered by method. "
-                "Times include fitting and prediction. When tuning is included, search time is measured "
-                "for new runs and estimated from trial count for historical runs without a search timer."
-            ),
+            f"Mean measured time per {TASK_NAME[g[0]]} fold. Panels show the full fit or setup call, "
+            "held-out test prediction and completed hyperparameter search on independent seconds scales. "
+            "Only folds with native phase measurements contribute.",
         ),
     ))
     R.append((
@@ -392,7 +393,33 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
             (S_COMPUTE, 1, 0),
             _with_foundation_note(
                 f"Distribution of fit and prediction time in seconds per {TASK_NAME[g[0]]} evaluation fold. "
-                "Each point is one dataset-fold run, excluding hyperparameter search. The time axis is logarithmic."
+                "Each point is one fold with both phases measured. Hyperparameter search is excluded."
+            ),
+        ),
+    ))
+
+    R.append((
+        r"^(pd|lgd)_cost_by_phase$",
+        lambda g: (
+            (S_COMPUTE, 0, 1),
+            _with_foundation_note(
+                f"Mean measured seconds per {TASK_NAME[g[0]]} evaluation fold, split into "
+                "hyperparameter search, final fit or in-context setup, and held-out inference. "
+                "Methods are ordered by total measured time, cheapest first; the axis is logarithmic. "
+                "\"none\" marks a method that runs no search. Hatched bars were measured on CPU, "
+                "the remainder on one NVIDIA H100 GPU, so absolute times are not hardware-matched."
+            ),
+        ),
+    ))
+    R.append((
+        r"^(pd|lgd)_cost_composition$",
+        lambda g: (
+            (S_COMPUTE, 0, 2),
+            _with_foundation_note(
+                f"Share of each method's measured per-fold budget on {TASK_NAME[g[0]]} datasets spent on "
+                "hyperparameter search, final fit or in-context setup, and held-out inference; "
+                "the total appears to the right of each bar. Hatched bars were measured on CPU and the "
+                "remainder on one NVIDIA H100 GPU."
             ),
         ),
     ))
@@ -402,13 +429,20 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         rf"^(pd|lgd)_cost_quality_({M})$",
         lambda g: (
             (S_COSTQ, _metric_rank(g[1]), 0),
-            f"Each point compares a method's mean {METRIC_DISPLAY[g[1]]} on {TASK_NAME[g[0]]} portfolios "
-            "with its mean computation time per fold in seconds (log scale). Red stars denote foundation "
-            "models. Where search is included, historical runs without a search timer use a trial-count estimate.",
+            f"Each point compares a method's mean {METRIC_DISPLAY[g[1]]} on {TASK_NAME[g[0]]} datasets "
+            "with mean fit or setup, held-out test prediction and any search time on the same timed folds. "
+            "Red stars denote foundation models.",
         ),
     ))
 
     # ---- foundation-vs-baseline head-to-head ----
+    R.append((r"^pd_vehicle_context_checks$", lambda g: ((S_HEAD, 8, 0),
+        "Vehicle Loan AUC on fixed borrower panels across five folds. The two checkpoints use "
+        "identical nested contexts. The third series adds 96 labels to the TabPFNv2 context. "
+        "The right panel gives paired differences relative to the ordinary TabPFNv2 context.")))
+    R.append((r"^pd_hmeq_audit$", lambda g: ((S_HEAD, 8, 1),
+        "HMEQ held-out AUC for archived predictions and diagnostic refits. Circles show individual "
+        "folds and diamonds show means. The missingness and shuffled-label controls use the same test folds.")))
     R.append((
         r"^(pd|lgd)_paired_foundation_gains_(auc|r2)$",
         lambda g: (
@@ -418,6 +452,17 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
             "the five matched test folds of one dataset. Positive values favor the foundation "
             "model. Diamonds show medians over available datasets. Counts give complete "
             "pairs relative to the datasets represented in the report.",
+        ),
+    ))
+    R.append((
+        rf"^(pd|lgd)_available_(size|imbalance|dataset)_(.+?)_vs_(.+?)_({M})$",
+        lambda g: (
+            (S_HEAD, _metric_rank(g[4]), 0),
+            f"Available {METRIC_DISPLAY[g[4]]} scores for {TASK_NAME[g[0]]} by "
+            + {"size": "dataset size", "imbalance": "minority-class proportion",
+               "dataset": "dataset"}[g[1]]
+            + f". Each point is one observed method–dataset score. The comparison of "
+            + f"{display_name(g[2])} and {display_name(g[3])} awaits matched results.",
         ),
     ))
     R.append((
@@ -442,7 +487,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_HEAD, _metric_rank(g[3]), 2),
             (
-                f"Comparison of {METRIC_DISPLAY[g[3]]} for {TASK_NAME[g[0]]} across portfolios. "
+                f"Comparison of {METRIC_DISPLAY[g[3]]} for {TASK_NAME[g[0]]} across datasets. "
                 f"Each point is a dataset; the diagonal marks equal performance, with green points "
                 f"favoring {_method(g[1])} and red points favoring {_method(g[2])}."
             ),
@@ -455,8 +500,8 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_CAL, 0, g[0]),
             f"Mean predicted and observed {TASK_NAME[g[0]]} for the selected methods. "
-            "Each point in the left panel represents one portfolio. The right panel shows "
-            "the distribution of portfolio-level signed differences. Positive "
+            "Each point in the left panel represents one dataset. The right panel shows "
+            "the distribution of dataset-level signed differences. Positive "
             "observed-minus-predicted values indicate underprediction, negative values "
             "overprediction.",
         ),
@@ -545,7 +590,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_PERDS, 0, _dataset_sort_key(g[1])),
             f"{METRIC_DISPLAY[g[2]]} for each method as the number of observations from {_dataset(g[1])} "
-            f"changes in the {TASK_NAME[g[0]]} benchmark. Markers show the observed scores at each dataset size.",
+            f"changes in the {TASK_NAME[g[0]]} benchmark. Each marker gives the mean fold score. The row budget applies before the data are split.",
         ),
     ))
     R.append((
@@ -553,7 +598,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_PERDS, 1, _dataset_sort_key(g[1])),
             f"{METRIC_DISPLAY[g[2]]} for each method as the minority-class fraction in {_dataset(g[1])} "
-            "varies. Markers show the observed scores at each proportion.",
+            "varies. Each marker gives the mean fold score. The fraction is set before cross-validation.",
         ),
     ))
 
@@ -585,7 +630,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_STAT, 1, _metric_rank(g[1])),
             _with_foundation_note(
-                f"Mean method ranks by {METRIC_DISPLAY[g[1]]} across {TASK_NAME[g[0]]} portfolios. "
+                f"Mean method ranks by {METRIC_DISPLAY[g[1]]} across {TASK_NAME[g[0]]} datasets. "
                 "Lower ranks are better. Horizontal bars connect methods whose rank differences "
                 "do not exceed the Nemenyi critical difference at the 5 percent level."
             ),
@@ -596,7 +641,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_STAT, 2, 0),
             _with_foundation_note(
-                f"Pairwise counts of {TASK_NAME[g[0]]} portfolios on which the row method achieves "
+                f"Pairwise counts of {TASK_NAME[g[0]]} datasets on which the row method achieves "
                 f"a higher or lower {PRIMARY_METRIC[g[0]]} than the column method. Cell color represents wins minus losses."
             ),
         ),
@@ -606,7 +651,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_STAT, 3, 0),
             _with_foundation_note(
-                f"Pairwise comparison of method ranks by {PRIMARY_METRIC[g[0]]} across {TASK_NAME[g[0]]} portfolios. "
+                f"Pairwise comparison of method ranks by {PRIMARY_METRIC[g[0]]} across {TASK_NAME[g[0]]} datasets. "
                 r"Cells show Shaffer-adjusted \(p\)-values. Green marks differences significant at the 5 percent level."
             ),
         ),
@@ -646,7 +691,7 @@ def _curve_caption(g) -> str:
     learning = g[1] == "learning_curve"
     sweep = "dataset size" if learning else "minority-class proportion"
     notes = [f"{METRIC_DISPLAY[g[2]]} versus {sweep} for {TASK_NAME[g[0]]}. "
-             "Curves average scores across datasets at each sweep value."]
+             "Curves average scores over the available evaluation folds at each setting."]
     if g[3]:
         notes.append("Values are normalized to each method's best observed value over the sweep.")
     smooth_variant = _smooth_variant(g[4])
@@ -671,7 +716,7 @@ def _curve_combined_caption(g) -> str:
     )
     sweep = "dataset size" if g[1] == "learning_curve" else "minority-class proportion"
     return (f"{METRIC_DISPLAY[g[2]]} versus {sweep} for {TASK_NAME[g[0]]}. "
-            f"Transparent points show pooled score estimates across datasets; {trend}")
+            f"Transparent points show pooled score estimates averaged over evaluation folds at each setting. {trend[0].upper() + trend[1:]}")
 
 
 def _curve_combined_variant_rank(g) -> int:

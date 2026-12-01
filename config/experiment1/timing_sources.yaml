@@ -1,4 +1,4 @@
-# Use after collecting the completed timing panel alongside the seven revision models.
+# Select the timing campaign and the seven revision models.
 experiment0: {source: archive, methods: {}}
 experiment1:
   source: archive
@@ -7,8 +7,6 @@ experiment1:
     LogReg: new
     catboost: new
     causilo: new
-    causilo_v1_0: new
-    causilo_v1_5: new
     exaone_tabular: new
     kumo_tabular: new
     limix_v2_1016: new

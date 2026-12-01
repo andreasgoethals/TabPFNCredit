@@ -239,13 +239,8 @@ def _preprocess_if_needed(cells: Sequence[dict]) -> set:
 #  Sweep expansion -- one (dataset, method, task) cell -> N sweep points
 # ============================================================================
 #
-# This is what makes Experiment 1 (NO_HPO + HPO), Experiment 2 (training-size
-# learning curve) and Experiment 3 (minority-proportion sweep) ACTUALLY sweep
-# instead of running a single point. Each sweep point becomes its own
-# ``<method>__<suffix>.{json,npz}`` result file so the points never collide.
-# Both the local runner and the SLURM workhorse expand cells the same way
-# (the config is re-read on the compute node), so the per-slot plan only
-# needs to carry the bare {dataset, method, task}.
+# Experiment 1 yields one point per method and dataset. Experiments 2 and 3
+# vary the dataset size and the minority-class proportion, respectively.
 
 def _frange_desc(hi: float, lo: float, step: float) -> List[float]:
     """Inclusive descending range ``hi, hi-step, ..., >= lo`` (float-safe)."""
@@ -257,7 +252,7 @@ def _frange_desc(hi: float, lo: float, step: float) -> List[float]:
     return out
 
 
-def _sweep_points(experiment: str, config: dict, cell: dict) -> List[dict]:
+def _sweep_points(experiment: str, config: dict, cell: dict, *, archived: bool = False) -> List[dict]:
     """Expand a cell into its sweep points.
 
     Each point is a dict with:
@@ -271,14 +266,9 @@ def _sweep_points(experiment: str, config: dict, cell: dict) -> List[dict]:
     base_sampling = config["split"].get("sampling")
 
     if exp == "experiment1" or (exp == "experiment0" and config.get("preflight")):
-        # Every method gets a NO_HPO point AND an HPO point, so the HPO-vs-NO_HPO
-        # comparison is complete for all methods. Methods that support tuning get
-        # a real tuned run; methods that can't be tuned (TabICL, TabPFN, ... are
-        # NO_HPO-only) get an HPO point that simply COPIES their NO_HPO result --
-        # their "tuned" performance is, by definition, their default performance.
-        hpo_name = build_method_name(method, {"HPO": True})
-        points = [{"name": method, "tune": False,
-                   "row_limit": base_row, "sampling": base_sampling}]
+        # Keep the published headline filename so historical and new fits resume identically.
+        points = [{"name": build_method_name(method, {"HPO": True}),
+                   "tune": method in HPO_METHODS, "row_limit": base_row, "sampling": base_sampling}]
         if exp == "experiment1" and os.environ.get("TABPFN_REVISION") == "1":
             resources = (config.get("execution", {}).get(task, {})
                          .get(method, {}).get(cell["dataset"], {}))
@@ -289,21 +279,16 @@ def _sweep_points(experiment: str, config: dict, cell: dict) -> List[dict]:
                 points[0]["est_seconds"] = minutes * 60
             if "inference_batch_size" in resources:
                 points[0]["inference_batch_size"] = resources["inference_batch_size"]
-        if method in HPO_METHODS:
-            points.append({"name": hpo_name, "tune": True,
-                           "row_limit": base_row, "sampling": base_sampling})
-        else:
-            points.append({"name": hpo_name, "tune": False, "copy_from": method,
-                           "row_limit": base_row, "sampling": base_sampling})
         return points
 
+    tune = not archived and method in HPO_METHODS
     if exp == "experiment2":
         lc = (config.get("learning_curve") or {}).get(task) or {}
         rmax, rmin, rstep = lc.get("row_max"), lc.get("row_min"), lc.get("row_step")
         if not (rmax and rstep):
-            return [{"name": method, "tune": False, "row_limit": base_row, "sampling": base_sampling}]
+            return [{"name": build_method_name(method, {"HPO": tune}), "tune": tune, "row_limit": base_row, "sampling": base_sampling}]
         rows = [int(r) for r in _frange_desc(rmax, rmin or 0, rstep)]
-        return [{"name": build_method_name(method, {"row": r}), "tune": False,
+        return [{"name": build_method_name(method, {"row": r, "HPO": tune}), "tune": tune,
                  "row_limit": r, "sampling": base_sampling} for r in rows]
 
     if exp == "experiment3":
@@ -312,7 +297,7 @@ def _sweep_points(experiment: str, config: dict, cell: dict) -> List[dict]:
         pmin = imb.get("minority_proportion_min")
         pstep = imb.get("minority_proportion_step")
         if not (pmax and pstep):
-            return [{"name": method, "tune": False, "row_limit": base_row, "sampling": base_sampling}]
+            return [{"name": build_method_name(method, {"HPO": tune}), "tune": tune, "row_limit": base_row, "sampling": base_sampling}]
         props = _frange_desc(pmax, pmin or 0, pstep)
         # One point per minority proportion. The whole dataset (train, val AND
         # test) is subsampled to the target rate, so evaluation happens on the
@@ -320,11 +305,11 @@ def _sweep_points(experiment: str, config: dict, cell: dict) -> List[dict]:
         # DataFeeder._nested_minority_keep_mask): a lower target's kept minority
         # is a strict subset of any higher target's, so the only thing changing
         # between points is how many minority rows remain.
-        return [{"name": build_method_name(method, {"min": p}), "tune": False,
+        return [{"name": build_method_name(method, {"min": p, "HPO": tune}), "tune": tune,
                  "row_limit": base_row, "sampling": p} for p in props]
 
     # Experiment 0 (and any unknown experiment): a single point, no sweep.
-    return [{"name": method, "tune": False, "row_limit": base_row, "sampling": base_sampling}]
+    return [{"name": build_method_name(method, {"HPO": tune}), "tune": tune, "row_limit": base_row, "sampling": base_sampling}]
 
 
 def _run_one_point(
@@ -366,9 +351,7 @@ def _run_one_point(
         console.print(f"  [yellow]skip[/yellow] {task}/{dataset}/{name} (already done)")
         return "skip"
 
-    # HPO mode for a method that can't be tuned: its HPO result is just a copy of
-    # its NO_HPO result. The NO_HPO point shares this cell (same array task) and
-    # runs first, so the source result is already on disk -- no recompute.
+    # Frozen plans can publish a second filename for a previously completed fit.
     copy_from = point.get("copy_from")
     if copy_from:
         try:

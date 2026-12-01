@@ -68,6 +68,8 @@ def _validate_refit(source: Path, original: Path) -> None:
         # Compare a newly benchmarked method with the uncapped linear baseline.
         reference = original.with_name("LogReg.json" if original.parent.parent.name == "pd"
                                        else "LinearRegression.json")
+    if not reference.exists() and reference.parent.parent.name in ("pd", "lgd"):
+        reference = reference.with_name(reference.stem + "__HPO.json")
     old = json.loads(reference.read_bytes())
     new = json.loads(source.read_bytes())
     folds = set(old["folds"])
@@ -148,7 +150,7 @@ def assemble(baseline: Path, revision: Path, output: Path) -> None:
         staging.rename(output)
 
 
-def assemble_selected(baseline: Path, revision: Path, output: Path, policy: Path) -> None:
+def assemble_selected(baseline: Path, revision: Path, output: Path, policy: Path, *, allow_pending: bool = False) -> None:
     """Publish a complete, independently movable notebook view from explicit sources."""
     import yaml
 
@@ -173,6 +175,7 @@ def assemble_selected(baseline: Path, revision: Path, output: Path, policy: Path
         staging = Path(temp) / output.name
         staging.mkdir()
         origins = {}
+        pending = []
         for exp in experiments:
             rule = rules[exp]
             if not isinstance(rule, dict) or set(rule) - {"source", "methods"}:
@@ -190,6 +193,8 @@ def assemble_selected(baseline: Path, revision: Path, output: Path, policy: Path
                 by_method = {}
                 for src in sorted(experiment_results_dir(base, exp).glob("*/*/*.json")):
                     task, dataset, name = src.parts[-3:]
+                    if exp == "experiment1" and not name.endswith("__HPO.json"):
+                        continue
                     if task in ("pd", "lgd"):
                         key = (task, dataset, name.split("__")[0].removesuffix(".json"))
                         by_method.setdefault(key, []).append(src)
@@ -205,13 +210,16 @@ def assemble_selected(baseline: Path, revision: Path, output: Path, policy: Path
                 files = groups[label].get(key, [])
                 old = groups["archive"].get(key, [])
                 if not files:
+                    if allow_pending and exp == "experiment1" and label == "new":
+                        pending.append(f"{exp}/{task}/{dataset}/{method}")
+                        continue
                     if label == "new" and exp != "experiment0":
                         raise ValueError(f"Missing new results for {exp}/{task}/{dataset}/{method}")
                     continue
                 folder = experiment_results_dir(staging, exp) / task / dataset
                 folder.mkdir(parents=True, exist_ok=True)
                 if label == "new" and exp == "experiment1":
-                    variants = {f"{method}.json", f"{method}__HPO.json"}
+                    variants = {f"{method}__HPO.json"}
                     if not variants.union(p.name for p in old) <= {p.name for p in files}:
                         raise ValueError(f"Missing result variants for {exp}/{task}/{dataset}/{method}")
                 if label == "new" and exp in ("experiment2", "experiment3"):
@@ -219,7 +227,7 @@ def assemble_selected(baseline: Path, revision: Path, output: Path, policy: Path
                         merged = {}
                         for path in paths:
                             for point, entry in json.loads(path.read_bytes())["points"].items():
-                                merged.setdefault(point, set()).update(entry["folds"])
+                                merged.setdefault(point.replace("__HPO", ""), set()).update(entry["folds"])
                         return merged
                     previous, current = point_folds(old), point_folds(files)
                     if not current or any(current.get(point) != folds for point, folds in previous.items()):
@@ -239,6 +247,8 @@ def assemble_selected(baseline: Path, revision: Path, output: Path, policy: Path
         if not origins:
             raise ValueError("No results selected")
         manifest = {"archive": str(baseline), "new": str(revision), "policy": rules, "cells": origins}
+        if allow_pending:
+            manifest["pending_replacements"] = pending
         (staging / "revision_sources.json").write_text(json.dumps(manifest, indent=2))
         staging.rename(output)
 
@@ -248,8 +258,12 @@ if __name__ == "__main__":
     for name in ("baseline", "revision", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--policy", type=Path, help="Explicit experiment and method source selections")
+    parser.add_argument("--allow-pending", action="store_true",
+                        help="Omit archived Experiment 1 cells whose selected reruns are still pending")
     args = parser.parse_args()
     if args.policy:
-        assemble_selected(args.baseline, args.revision, args.output, args.policy)
+        assemble_selected(args.baseline, args.revision, args.output, args.policy, allow_pending=args.allow_pending)
     else:
+        if args.allow_pending:
+            parser.error("--allow-pending requires --policy")
         assemble(args.baseline, args.revision, args.output)

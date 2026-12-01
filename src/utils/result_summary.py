@@ -54,6 +54,8 @@ def _iter_method_files(base: Path, experiment: str) -> Iterable[Path]:
         # Expect: (<experiment>, <task>, <dataset>, "<method>.json")
         if rel[0] not in ("pd", "lgd"):
             continue
+        if experiment.lower() == "experiment1" and not path.stem.endswith("__HPO") and path.with_name(path.stem + "__HPO.json").is_file():
+            continue
         yield path
 
 

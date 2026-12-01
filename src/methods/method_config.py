@@ -169,20 +169,8 @@ for _name, _cap in sorted(_CAPACITY_ROW_CAPS.items()):
 NO_HPO_METHODS: MethodSet = derive_method_set(supports_hpo=False)
 HPO_METHODS: MethodSet = derive_method_set(supports_hpo=True)
 
-# Foundation models = in-context learners with bounded context, unified
-# with the well-known foundation family names so users can still filter
-# by "is it a foundation model".
-# A train_row_limit normally means "in-context learner with a bounded context",
-# hence the inference below. Methods in _CAPACITY_ROW_CAPS carry one purely
-# because they are slow, so they must be excluded: without this, capping tangos
-# would relabel it a foundation model in every figure, legend and family-level
-# statistic.
-FOUNDATION_METHODS: MethodSet = {
-    name for name in METHOD_REGISTRY
-    if method_class(name) == FOUNDATION
-    or (METHOD_REGISTRY[name].train_row_limit is not None
-        and name not in _CAPACITY_ROW_CAPS)
-}
+# Use the same family membership for fitting metadata, plot labels and tests.
+FOUNDATION_METHODS: MethodSet = {name for name in METHOD_DISPLAY_NAMES if method_class(name) == FOUNDATION}
 
 # The TabPFN family, derived from the canonical name prefix.
 TABPFN_VARIANTS: MethodSet = {n for n in METHOD_REGISTRY if n.startswith("tabpfn")}

@@ -528,11 +528,7 @@ def _annot_fontsize(n_cols: int) -> int:
 
 def _foundation_methods() -> set:
     """Identify foundation models even when only the plotting dependencies are installed."""
-    try:
-        from src.methods.method_config import FOUNDATION_METHODS
-        return set(FOUNDATION_METHODS)
-    except ImportError:  # TALENT is optional for plotting downloaded results.
-        return {name for name in METHOD_DISPLAY_NAMES if _method_class(name) == FOUNDATION}
+    return {name for name in METHOD_DISPLAY_NAMES if _method_class(name) == FOUNDATION}
 
 
 def _color_foundation_ticks(ax, axis: str = "x") -> None:
@@ -624,17 +620,32 @@ def _method_bar(
     value_fmt: Optional[str] = None,
     figsize: Optional[Tuple[float, float]] = None,
     y_floor: Optional[float] = None,
+    yerr: Optional[pd.Series] = None,
 ) -> Optional[Path]:
-    """Draw ordered, class-coloured bars with their numerical estimates."""
+    """Draw ordered, class-coloured bars with their numerical estimates.
+
+    ``yerr`` adds a spread whisker to every bar. A point estimate with no
+    indication of its spread invites the reader to treat a third-decimal
+    difference as real, so a bar chart of scores should carry one wherever the
+    spread is available. The lower arm is clipped at ``y_floor`` (the metric's
+    natural baseline) rather than drawn through it.
+    """
     names = list(series.index)
     n = len(names)
     vals = series.to_numpy(dtype=float)
+    err = None
+    if yerr is not None:
+        up = np.nan_to_num(yerr.reindex(series.index).to_numpy(dtype=float))
+        down = up if y_floor is None else np.clip(vals - y_floor, 0.0, up)
+        err = np.vstack([down, up])
     fig, ax = plt.subplots(figsize=figsize or _vbar_figsize(n))
     bars = ax.bar(
         range(n), vals,
         # Bars are coloured by MODEL CLASS (the value is already printed on
         # each bar, so a value gradient would be redundant ink).
         color=method_class_colors(names), edgecolor="black", linewidth=EDGE_LW,
+        yerr=err, capsize=3,
+        error_kw={"ecolor": "#1f3864", "elinewidth": 1.1, "capthick": 1.1},
     )
     if value_fmt is None:
         vmax = float(np.nanmax(np.abs(vals))) if n else 0.0
@@ -644,8 +655,9 @@ def _method_bar(
                  padding=5, fontsize=VALUE_FS,
                  fontweight="bold", rotation=45)
     head = 0.22
+    tops = vals if err is None else vals + err[1]
     if y_floor is not None:
-        top = float(np.nanmax(vals)) if n else y_floor + 1.0
+        top = float(np.nanmax(tops)) if n else y_floor + 1.0
         span = max(top - y_floor, 1e-9)
         ax.set_ylim(y_floor, top + (head + 0.06) * span)
     else:
@@ -760,7 +772,7 @@ def load_summary(
     experiment: str,
     task: str,
     aggregated: bool = True,
-    hpo_mode: Optional[str] = "NO_HPO",
+    hpo_mode: Optional[str] = "default",
     auto_summarize: bool = True,
 ) -> pd.DataFrame:
     """Load ONE experiment's summary CSV produced by ``summarize_to_csv``.
@@ -769,8 +781,8 @@ def load_summary(
     ``<experiment>_per_method.csv`` / ``<experiment>_per_fold.csv``, and
     selecting by experiment here is what keeps Experiment 2's notebook from
     silently plotting Experiment 0's numbers. ``task`` is "pd" or "lgd".
-    ``hpo_mode`` filters to "NO_HPO" (default) or "HPO"; pass ``None`` to
-    keep both (e.g. for HPO-vs-NO_HPO comparisons).
+    The default selects the benchmark fit for each experiment. Explicit modes
+    remain available for reading historical summaries.
 
     If the summary CSV is absent and ``auto_summarize`` is set (the default),
     the per-fold + per-method CSVs are built on the fly from the result files
@@ -832,6 +844,16 @@ def load_summary(
                 df[column] = np.nan
     if "task" in df.columns:
         df = df[df["task"] == task]
+    if hpo_mode == "default":
+        if exp in ("experiment0", "experiment2", "experiment3"):
+            # The archived pilot has plain filenames. The revision preflight can also
+            # contain a historical pair, of which only the headline fit is shown.
+            group = [k for k in ("task", "dataset", "method", "sweep_axis", "sweep_value") if k in df]
+            has_headline = df["hpo_mode"].eq("HPO").groupby([df[k] for k in group], dropna=False).transform("any")
+            df = df[df["hpo_mode"].eq("HPO") | ~has_headline]
+            hpo_mode = None
+        else:
+            hpo_mode = "HPO" if exp == "experiment1" else "NO_HPO"
     if hpo_mode is not None and "hpo_mode" in df.columns:
         df = df[df["hpo_mode"] == hpo_mode]
     # Notebook-level exclusions (notebooks/CONFIG_NOTEBOOKS.yaml): hide these
@@ -1099,6 +1121,13 @@ def selected_method_calibration_summary(
                  fontsize=LABEL_FS, fontweight="bold")
     ax.set_ylabel("Observed - predicted (percentage points)",
                   fontsize=LABEL_FS, fontweight="bold")
+    # The sign of this axis is the figure's main message and is the one thing a
+    # reader routinely gets backwards, so it is named on the axis rather than
+    # left to the caption.
+    for y_pos, va, text in ((0.985, "top", "under-\nprediction"),
+                            (0.015, "bottom", "over-\nprediction")):
+        ax.text(0.995, y_pos, text, transform=ax.transAxes, ha="right", va=va,
+                fontsize=NOTE_FS - 1, color="0.35", linespacing=0.95)
 
     for ax in axes.ravel():
         ax.set_axisbelow(True)
@@ -1190,7 +1219,9 @@ def calibration_decile_curve(
     # Shared limits + the y = x diagonal, exactly like the head-to-head scatter.
     all_vals = np.concatenate([np.concatenate(v) for v in curves.values()]) * 100.0
     lo, hi = float(all_vals.min()), float(all_vals.max())
-    pad = 0.04 * ((hi - lo) or 1.0)
+    # Room for the dataset labels around the cloud: with an equal-aspect
+    # square panel a tight limit leaves them nowhere to go but on the points.
+    pad = 0.09 * ((hi - lo) or 1.0)
     lim = (max(lo - pad, 0.0), hi + pad)
     ax.plot(lim, lim, color="0.4", lw=1.3, ls="--", zorder=1,
             label="perfect calibration (y = x)")
@@ -1419,6 +1450,7 @@ def per_dataset_calibration_grid(
     pairs = _oof_pairs_by_dataset(df, results_root=results_root, task=task,
                                   experiment=experiment, hpo_mode=hpo_mode,
                                   present=present, datasets=datasets)
+    present = [m for m in present if any((d, m) in pairs for d in datasets)]
     rows_all = [d for d in datasets if any((d, m) in pairs for m in present)]
     if not rows_all:
         logger.warning("per_dataset_calibration_grid: no out-of-fold predictions found")
@@ -1556,6 +1588,7 @@ def per_dataset_prediction_density(
     pairs = _oof_pairs_by_dataset(df, results_root=results_root, task=task,
                                   experiment=experiment, hpo_mode=hpo_mode,
                                   present=present, datasets=datasets)
+    present = [m for m in present if any((d, m) in pairs for d in datasets)]
     rows_all = [d for d in datasets if any((d, m) in pairs for m in present)]
     if not rows_all:
         logger.warning("per_dataset_prediction_density: no out-of-fold predictions found")
@@ -1739,6 +1772,9 @@ def performance_heatmap(
     if fmt is None:  # fewer decimals when the matrix is wide, so digits fit
         fmt = ".3f" if n_cols <= 30 else ".2f"
     fig, ax = plt.subplots(figsize=figsize or _heatmap_figsize(n_rows, n_cols))
+    # A missing result left on the white page is indistinguishable from the
+    # palest end of the colour map; grey says "no run" unambiguously.
+    ax.set_facecolor("#e6e6e6")
     pm = _pretty_metric(metric)
     common = dict(annot=True, fmt=fmt, cmap=cmap, linewidths=0.5, ax=ax,
                   annot_kws={"size": _annot_fontsize(n_cols)},
@@ -1780,13 +1816,17 @@ def method_ranking_bars(
     """Mean of the within-dataset ranks shown in the heatmap (1 = best)."""
     ranks = _rank_pivot(df, metric, higher_is_better)           # per-dataset; matches the matrix
     mean_rank = ranks.mean(axis=0).sort_values()               # lowest (best) first
+    # Spread of a method's rank over datasets: a mean rank of 12 earned
+    # consistently and one earned by winning twice and trailing elsewhere are
+    # different findings, and the bar alone cannot tell them apart.
     pm = _pretty_metric(metric)
     return _method_bar(
         mean_rank, value_fmt="{:.2f}",
         title=f"{task_name} method ranking by {pm} (mean across datasets; lower = better)",
-        ylabel=f"mean rank ({pm}; lower is better)",
+        ylabel=f"Mean rank ({pm}; lower is better)",
         stem=f"{task_name.lower()}_ranking_{metric.lower()}",
         out_dir=out_dir, figsize=figsize,
+        y_floor=0.0, yerr=ranks.std(axis=0),
     )
 
 
@@ -2031,10 +2071,6 @@ def _sweep_curve(
     grp = sub.groupby(["method", "sweep_value"])[mean_col].mean().reset_index()
     if logx:
         grp = grp[grp["sweep_value"] > 0]               # a log axis can't show <= 0
-    # R² has a meaningful floor at 0 (predicting the mean); a sub-0 point (e.g.
-    # lin. reg on a tiny training set) is shown AT 0 rather than dragging the
-    # whole axis negative.
-    clamp0 = str(metric).upper() == "R2"
 
     zoom_active = bool(zoom and not smooth and not relative and not logx and zoom_limit is not None)
     fig, ax = plt.subplots(figsize=figsize)
@@ -2043,8 +2079,6 @@ def _sweep_curve(
     for method, g in grp.groupby("method"):
         g = g.sort_values("sweep_value")
         y = g[mean_col]
-        if clamp0:
-            y = y.clip(lower=0.0)
         if relative:
             top = y.max()
             y = y / top if top else y
@@ -2078,8 +2112,16 @@ def _sweep_curve(
                   fontsize=LABEL_FS, fontweight="bold")
     ax.set_title(title, fontsize=TITLE_FS, fontweight="bold",
                  pad=34 if zoom_active else None)
+    # Legend in the same vertical order as the curves end: a reader matching a
+    # line to its name should not have to hunt across an alphabetical list.
+    handles, labels = ax.get_legend_handles_labels()
+    finals = [line.get_ydata()[-1] if len(line.get_ydata()) else -np.inf
+              for line in ax.get_lines() if line.get_label() in labels]
+    if len(finals) == len(handles):
+        order = np.argsort(finals)[::-1]
+        handles = [handles[i] for i in order]
+        labels = [labels[i] for i in order]
     if zoom_active:
-        handles, labels = ax.get_legend_handles_labels()
         ax.legend(
             handles, labels,
             loc="lower left",
@@ -2093,7 +2135,8 @@ def _sweep_curve(
         )
     else:
         # Method legend bottom-right (the data-rich corner is usually empty here).
-        ax.legend(loc="lower right", fontsize=LEGEND_FS, framealpha=0.92)
+        ax.legend(handles, labels, loc="lower right", fontsize=LEGEND_FS,
+                  framealpha=0.92)
     plt.tight_layout()
     smooth_suffix = _smooth_suffix("_smooth", smooth_window) if smooth else ""
     suffix = (("_relative" if relative else "") + smooth_suffix
@@ -2134,7 +2177,6 @@ def _sweep_curve_combined(
         logger.warning("No grouped rows for sweep_axis=%s and metric=%s", sweep_axis, metric)
         return None
 
-    clamp0 = str(metric).upper() == "R2"
     xvals = np.sort(grp["sweep_value"].dropna().astype(float).unique())
     if xvals.size == 0:
         return None
@@ -2148,8 +2190,6 @@ def _sweep_curve_combined(
         g = g.sort_values("sweep_value")
         x = g["sweep_value"].to_numpy(dtype=float)
         y = g[mean_col].astype(float)
-        if clamp0:
-            y = y.clip(lower=0.0)
         y_raw = y.to_numpy(dtype=float)
         y_ma = _sweep_moving_average(y_raw, smooth_window=smooth_window)
         series.append({"method": method, "color": colors[method], "x": x,
@@ -2486,8 +2526,13 @@ def metric_bars(
     col = _resolve_mean_column(df, metric)
     grp = df.groupby("method")[col]
     vals = grp.agg(agg).sort_values(ascending=not higher_is_better)
+    # Spread over the observations the bar averages: pooled across dataset-fold
+    # scores when fold-level rows are supplied, across datasets otherwise. It is
+    # dispersion, not a confidence interval -- the paired tests in the
+    # statistical notebooks carry the inference.
+    spread = grp.std()
     pm = _pretty_metric(metric)
-    ylabel = f"{pm} ({agg})"
+    ylabel = f"{pm} ({agg} ± std)"
     return _method_bar(
         vals,
         title=f"{task_name}: {agg} {pm} per method",
@@ -2495,6 +2540,7 @@ def metric_bars(
         stem=f"{task_name.lower()}_bar_{agg}_{metric.lower()}",
         out_dir=out_dir, figsize=figsize,
         y_floor=_metric_floor(metric, vals.to_numpy(float)),
+        yerr=spread,
     )
 
 
@@ -2647,41 +2693,6 @@ def rank_boxplots(
     return _save(fig, out_dir, f"{task_name.lower()}_rank_box_{metric.lower()}")
 
 
-def hpo_improvement_bars(
-    df_both: pd.DataFrame,
-    metric: str,
-    *,
-    task_name: str = "PD",
-    higher_is_better: bool = True,
-    figsize: Optional[Tuple[int, int]] = None,
-    out_dir: Optional[Path] = None,
-) -> Optional[Path]:
-    """Mean HPO-minus-NO_HPO improvement per method (Experiment 1).
-
-    ``df_both`` must be loaded with ``hpo_mode=None``. Methods whose HPO run
-    is a copy of NO_HPO (foundation models) show a 0 bar by construction.
-    """
-    mean_col = _resolve_mean_column(df_both, metric)
-    piv = df_both.pivot_table(index=["dataset", "method"], columns="hpo_mode",
-                              values=mean_col, aggfunc="mean").dropna()
-    if not {"HPO", "NO_HPO"} <= set(piv.columns):
-        logger.warning("hpo_improvement_bars: need both HPO and NO_HPO rows")
-        return None
-    delta = (piv["HPO"] - piv["NO_HPO"]) * (1 if higher_is_better else -1)
-    per_method = delta.groupby("method").mean().sort_values()
-    fig, ax = plt.subplots(figsize=figsize or _hbar_figsize(len(per_method)))
-    colors = ["#2ca02c" if v >= 0 else "#d62728" for v in per_method]
-    ax.barh(per_method.index, per_method, color=colors, edgecolor="black", linewidth=EDGE_LW)
-    ax.axvline(0, color="black", lw=1)
-    ax.tick_params(labelsize=TICK_FS)
-    _color_foundation_ticks(ax, axis="y")     # foundation names in crimson, like everywhere
-    pm = _pretty_metric(metric)
-    ax.set_xlabel(f"HPO improvement in {pm} (positive = tuning helps)",
-                  fontsize=LABEL_FS, fontweight="bold")
-    ax.set_title(f"{task_name}: effect of hyper-parameter tuning on {pm}",
-                 fontsize=TITLE_FS, fontweight="bold")
-    plt.tight_layout()
-    return _save(fig, out_dir, f"{task_name.lower()}_hpo_effect_{metric.lower()}")
 
 
 def runtime_performance_scatter(
@@ -2715,6 +2726,19 @@ def runtime_performance_scatter(
     log_scale = (agg["time"] > 0).all()
     if log_scale:
         ax.set_xscale("log")
+    # Efficiency frontier: the methods that no cheaper method also beats. It is
+    # the answer to "is the extra compute buying accuracy?", which the cloud of
+    # points alone leaves the reader to work out.
+    frontier = agg.sort_values("time")
+    best, keep = -np.inf if higher_is_better else np.inf, []
+    for row in frontier.itertuples():
+        if (row.perf > best) if higher_is_better else (row.perf < best):
+            best, _ = row.perf, keep.append(row)
+    if len(keep) > 1:
+        fx = np.repeat([r.time for r in keep], 2)[1:]
+        fy = np.repeat([r.perf for r in keep], 2)[:-1]
+        ax.plot(fx, fy, color="0.45", lw=1.2, ls="--", zorder=1,
+                label="efficiency frontier")
     for r in agg.itertuples():
         is_f = r.method in fnd
         ax.scatter(r.time, r.perf, s=PT_FND if is_f else PT_NORMAL,
@@ -2734,7 +2758,11 @@ def runtime_performance_scatter(
                markeredgecolor="black", markersize=14, label="foundation model"),
         Line2D([0], [0], marker="o", color="w", markerfacecolor="#1f77b4",
                markeredgecolor="black", markersize=10, label="other"),
-    ], loc="upper right", fontsize=LEGEND_FS)
+        Line2D([0], [0], color="0.45", lw=1.2, ls="--", label="efficiency frontier"),
+    ], loc="lower right", fontsize=LEGEND_FS)
+    fig.supxlabel("Reference baselines were measured on CPU, foundation models on one NVIDIA "
+                  "H100 GPU, so the horizontal axis compares deployments rather than algorithms.",
+                  fontsize=9, color="0.35", fontweight="normal")
     plt.tight_layout()
     # Pick the closest free text rectangle in display coordinates. Measured
     # glyph extents account for long names and bold foundation-model labels.
@@ -2784,14 +2812,30 @@ def _declutter_labels(ax, xy, texts, *, fontsize: int = NOTE_FS, color: str = "0
     axis limits/scale are final."""
     if not texts:
         return
+    # A 50-character dataset name is half the width of a square panel, so no
+    # amount of repulsion can place it without a collision. Wrapping the long
+    # names keeps every character and makes the layout solvable.
+    texts = [textwrap.fill(t, 18, break_long_words=False) if len(t) > 18 else t
+             for t in texts]
     fig = ax.figure
     fig.canvas.draw()
     pts = ax.transData.transform(np.asarray(xy, dtype=float))
     pos = pts.astype(float).copy()
     pos[:, 1] += 16.0                                    # start each label above its point
-    boxes = np.array([[max(len(t), 2) * 0.60 * fontsize, 1.5 * fontsize] for t in texts])
+    # Measured glyph extents, not a character count: an estimate that is too
+    # small for one label is exactly how a label ends up sitting on a marker.
+    from matplotlib.font_manager import FontProperties
+    renderer = fig.canvas.get_renderer()
+    prop = FontProperties(size=fontsize)
+    boxes = []
+    for t in texts:
+        widths = [renderer.get_text_width_height_descent(line, prop, ismath=False)[0]
+                  for line in t.split("\n")]
+        lines = t.count("\n") + 1
+        boxes.append([max(widths) + 4.0, 1.35 * fontsize * lines + 4.0])
+    boxes = np.array(boxes)
     bb = ax.get_window_extent()
-    for _ in range(120):
+    for _ in range(260):
         moved = False
         for i in range(len(texts)):
             wi, hi = boxes[i]
@@ -2800,8 +2844,8 @@ def _declutter_labels(ax, xy, texts, *, fontsize: int = NOTE_FS, color: str = "0
                 if j == i:
                     continue
                 dx, dy = pos[i, 0] - pos[j, 0], pos[i, 1] - pos[j, 1]
-                ox = (wi + boxes[j, 0]) / 2 + 3 - abs(dx)
-                oy = (hi + boxes[j, 1]) / 2 + 2 - abs(dy)
+                ox = (wi + boxes[j, 0]) / 2 + 5 - abs(dx)
+                oy = (hi + boxes[j, 1]) / 2 + 4 - abs(dy)
                 if ox > 0 and oy > 0:
                     if oy <= ox:
                         fy += np.copysign(oy, dy if dy else 1.0)
@@ -2809,8 +2853,8 @@ def _declutter_labels(ax, xy, texts, *, fontsize: int = NOTE_FS, color: str = "0
                         fx += np.copysign(ox, dx if dx else 1.0)
             for px, py in pts:                           # repel from every point
                 dx, dy = pos[i, 0] - px, pos[i, 1] - py
-                ox = wi / 2 + 8 - abs(dx)
-                oy = hi / 2 + 8 - abs(dy)
+                ox = wi / 2 + 11 - abs(dx)
+                oy = hi / 2 + 11 - abs(dy)
                 if ox > 0 and oy > 0:
                     if oy <= ox:
                         fy += np.copysign(oy, dy if dy else 1.0)
@@ -2828,6 +2872,37 @@ def _declutter_labels(ax, xy, texts, *, fontsize: int = NOTE_FS, color: str = "0
         ax.annotate(t, xy=(x, y), xytext=(xt, yt), textcoords="data",
                     ha="center", va="center", fontsize=fontsize, color=color,
                     arrowprops=dict(arrowstyle="-", color="0.7", lw=0.5))
+
+
+def _available_pair_scores(scores, metric, task_name, figsize, out_dir, stem,
+                           *, coordinate=None, xlabel="Dataset", log_scale=False):
+    """Show observed scores until a head-to-head comparison has matched datasets."""
+    scores = scores.dropna(how="all").reindex(_ds_sorted(scores.dropna(how="all").index))
+    fig, ax = plt.subplots(figsize=figsize)
+    observed = scores.dropna(axis=1, how="all")
+    if observed.empty:
+        ax.set_axis_off()
+        ax.text(0.5, 0.5, "Awaiting scores for " + " and ".join(map(_display_name, scores)),
+                ha="center", va="center", transform=ax.transAxes)
+    else:
+        if coordinate is None:
+            x = pd.Series(np.arange(len(scores)), index=scores.index)
+            ax.set_xticks(x, [_ds_name(d) for d in x.index], rotation=45, ha="right")
+        else:
+            x = pd.Series(coordinate, dtype=float).reindex(scores.index)
+        for method, series in observed.items():
+            valid = series.notna() & x.notna()
+            ax.scatter(x[valid], series[valid], label=_display_name(method),
+                       color=_method_class_color(method), s=PT_NORMAL,
+                       edgecolor="black", linewidth=EDGE_LW)
+        if log_scale:
+            ax.set_xscale("log")
+        ax.set_xlabel(xlabel)
+        ax.set_ylabel(_pretty_metric(metric))
+        ax.legend()
+    ax.set_title(f"{task_name} — available scores (no matched comparison)")
+    fig.tight_layout()
+    return _save(fig, out_dir, stem)
 
 
 def foundation_vs_baseline_size_trend(
@@ -2857,15 +2932,16 @@ def foundation_vs_baseline_size_trend(
     mean_col = _resolve_mean_column(df, metric)
     piv = (df[df["method"].isin([fnd_method, base_method])]
            .groupby(["dataset", "method"])[mean_col].mean().unstack("method"))
-    if fnd_method not in piv.columns or base_method not in piv.columns:
-        logger.warning("size_trend: need both %s and %s in the data", fnd_method, base_method)
-        return None
-    piv = piv.dropna(subset=[fnd_method, base_method])
     sizes = row_counts(task)
-    piv = piv[[d in sizes for d in piv.index]]
+    scores = piv.reindex(columns=[fnd_method, base_method])
+    scores = scores.loc[scores.index.isin(sizes)]
+    piv = scores.dropna()
     if piv.empty:
-        logger.warning("size_trend: no datasets with a known row count (need processed data)")
-        return None
+        return _available_pair_scores(
+            scores, metric, task_name, figsize, out_dir,
+            f"{task_name.lower()}_available_size_{fnd_method}_vs_{base_method}_{metric.lower()}",
+            coordinate=sizes, xlabel="Dataset size (rows, log scale)", log_scale=True,
+        )
 
     x = np.array([sizes[d] for d in piv.index], dtype=float)
     fnd, base = piv[fnd_method].to_numpy(), piv[base_method].to_numpy()
@@ -2891,7 +2967,7 @@ def foundation_vs_baseline_size_trend(
         xs = np.linspace(lx.min(), lx.max(), 100)
         ax.plot(10 ** xs, np.polyval(coef, xs), color="#1f4e79", lw=CURVE_LW, zorder=2,
                 label=f"OLS trend ({coef[0]:+.2f}/decade of size)")
-    ax.set_xlabel("dataset size (rows, log scale)", fontsize=LABEL_FS, fontweight="bold")
+    ax.set_xlabel("Dataset size (rows, log scale)", fontsize=LABEL_FS, fontweight="bold")
     ax.set_ylabel(ylabel, fontsize=LABEL_FS, fontweight="bold")
     ax.set_title(f"{task_name}: does {fnd_disp}'s edge over {base_disp} grow on small data?",
                  fontsize=TITLE_FS, fontweight="bold")
@@ -2932,17 +3008,17 @@ def foundation_vs_baseline_imbalance_trend(
         .mean()
         .unstack("method")
     )
-    if fnd_method not in pivot.columns or base_method not in pivot.columns:
-        logger.warning(
-            "imbalance_trend: need both %s and %s in the data", fnd_method, base_method
-        )
-        return None
-    pivot = pivot.dropna(subset=[fnd_method, base_method])
     proportions = {dataset: minority_proportion("pd", dataset) for dataset in pivot.index}
-    pivot = pivot[[proportions.get(dataset) is not None for dataset in pivot.index]]
+    percentages = {d: 100.0 * p for d, p in proportions.items() if p is not None}
+    scores = pivot.reindex(columns=[fnd_method, base_method])
+    scores = scores.loc[scores.index.isin(percentages)]
+    pivot = scores.dropna()
     if pivot.empty:
-        logger.warning("imbalance_trend: no datasets with a known minority proportion")
-        return None
+        return _available_pair_scores(
+            scores, metric, task_name, figsize, out_dir,
+            f"{task_name.lower()}_available_imbalance_{fnd_method}_vs_{base_method}_{metric.lower()}",
+            coordinate=percentages, xlabel="Minority-class proportion (%)",
+        )
 
     x = 100.0 * np.array([proportions[dataset] for dataset in pivot.index], dtype=float)
     fnd = pivot[fnd_method].to_numpy(dtype=float)
@@ -3072,19 +3148,22 @@ def foundation_vs_baseline_scatter(
     mean_col = _resolve_mean_column(df, metric)
     piv = (df[df["method"].isin([fnd_method, base_method])]
            .groupby(["dataset", "method"])[mean_col].mean().unstack("method"))
-    if fnd_method not in piv.columns or base_method not in piv.columns:
-        logger.warning("scatter: need both %s and %s in the data", fnd_method, base_method)
-        return None
-    piv = piv.dropna(subset=[fnd_method, base_method])
+    scores = piv.reindex(columns=[fnd_method, base_method])
+    piv = scores.dropna()
     if piv.empty:
-        return None
+        return _available_pair_scores(
+            scores, metric, task_name, figsize, out_dir,
+            f"{task_name.lower()}_available_dataset_{fnd_method}_vs_{base_method}_{metric.lower()}",
+        )
     xb, yf = piv[base_method].to_numpy(), piv[fnd_method].to_numpy()
     win = (yf >= xb) if higher_is_better else (yf <= xb)
     pm = _pretty_metric(metric)
 
     fig, ax = plt.subplots(figsize=figsize)
     lo, hi = float(min(xb.min(), yf.min())), float(max(xb.max(), yf.max()))
-    pad = 0.04 * ((hi - lo) or 1.0)
+    # Room for the dataset labels around the cloud: with an equal-aspect
+    # square panel a tight limit leaves them nowhere to go but on the points.
+    pad = 0.09 * ((hi - lo) or 1.0)
     lim = (lo - pad, hi + pad)
     ax.plot(lim, lim, color="0.4", lw=1.3, ls="--", zorder=1, label="equal performance (y = x)")
     ax.scatter(xb[win], yf[win], s=PT_NORMAL, c="#2ca02c", edgecolor="black", linewidth=EDGE_LW,
@@ -3197,39 +3276,6 @@ def rank_summary_text(df: pd.DataFrame, metric: str, *,
     return text
 
 
-def hpo_effect_text(df_both: pd.DataFrame, metric: str, *,
-                    higher_is_better: bool = True, task_name: str = "PD") -> str:
-    """Tuned vs untuned ``metric`` per method -- the numbers behind the
-    HPO-effect bars.
-
-    ``df_both`` is the summary loaded with ``hpo_mode=None`` so it carries BOTH
-    modes. Methods that cannot be tuned appear with a delta of exactly zero
-    (their HPO result is a copy of the NO_HPO run, by construction).
-    """
-    col = _resolve_mean_column(df_both, metric)
-    if "hpo_mode" not in df_both.columns:
-        text = f"{task_name} - HPO effect: no hpo_mode column in the summary."
-        print(text)
-        return text
-    per = df_both.pivot_table(index="method", columns="hpo_mode", values=col, aggfunc="mean")
-    if not {"HPO", "NO_HPO"} <= set(per.columns):
-        text = f"{task_name} - HPO effect: need both HPO and NO_HPO rows."
-        print(text)
-        return text
-    table = pd.DataFrame({
-        "no_hpo": per["NO_HPO"],
-        "hpo": per["HPO"],
-        "delta (hpo - no_hpo)": per["HPO"] - per["NO_HPO"],
-    })
-    table = table.sort_values("delta (hpo - no_hpo)", ascending=not higher_is_better)
-    table.index = [_display_name(m) for m in table.index]
-    tuned = int((table["delta (hpo - no_hpo)"].abs() > 1e-12).sum())
-    header = (f"{task_name} - effect of hyper-parameter tuning on "
-              f"{_pretty_metric(metric)} ({tuned} of {len(table)} methods actually "
-              f"change; the rest are NO_HPO-only, so their tuned result is a copy)")
-    text = header + "\n" + "-" * min(len(header), 100) + "\n" + table.round(4).to_string()
-    print(text)
-    return text
 
 
 def head_to_head_text(
@@ -3429,9 +3475,17 @@ def _pretty_metric(metric: str) -> str:
 
 
 def _timing_phases(df: pd.DataFrame, keys=("fit_time", "predict_time", "hpo_time")) -> pd.DataFrame:
-    """Only native, instrumented phases qualify for timing comparisons."""
+    """Restrict time comparisons to instrumented foundation and reference models."""
     phases = pd.DataFrame(index=df.index)
     measured = df.get("timing_source", pd.Series("", index=df.index)).eq("talent_phases")
+    methods = df["method"]
+    task = df.get("task")
+    logistic = methods.eq("LogReg")
+    linear = methods.eq("LinearRegression")
+    if task is not None:
+        logistic &= task.str.lower().eq("pd")
+        linear &= task.str.lower().eq("lgd")
+    measured &= methods.map(_method_class).eq(FOUNDATION) | methods.eq("catboost") | logistic | linear
     for key in keys:
         column = key if key in df else key + "_mean"
         values = pd.to_numeric(df.get(column, pd.Series(np.nan, index=df.index)), errors="coerce")
@@ -3446,6 +3500,28 @@ def _unmeasured_time_figure(task_name, stem, out_dir):
     ax.text(.5, .5, f"{task_name}: no native TALENT timing available for this selection.",
             transform=ax.transAxes, ha="center", va="center", fontsize=11)
     return _save(fig, out_dir, stem)
+
+
+def style_method_labels(fig: plt.Figure) -> None:
+    """Apply the shared model names and TFM emphasis before displaying or exporting."""
+    foundation = {"".join(_display_name(key).split()) for key in _foundation_methods()}
+    for ax in fig.axes:
+        for axis, labels in (("x", ax.get_xticklabels()), ("y", ax.get_yticklabels())):
+            if any(label.get_text() in METHOD_DISPLAY_NAMES for label in labels):
+                _color_foundation_ticks(ax, axis)
+        legend = ax.get_legend()
+        labels = [*ax.get_xticklabels(), *ax.get_yticklabels()]
+        if legend is not None:
+            for label in legend.get_texts():
+                label.set_text(_display_name(label.get_text()))
+            labels.extend(legend.get_texts())
+        for label in labels:
+            name = re.sub(r"\s+\(\d+/\d+\)$", "", label.get_text())
+            # Diagnostic labels append the ablation or context to a model name.
+            name = re.split(r": | \+ | refit:| \(archived\)", name, maxsplit=1)[0]
+            if "".join(name.split()) in foundation:
+                label.set_color("crimson")
+                label.set_fontweight("bold")
 
 
 def _save(fig: plt.Figure, out_dir: Optional[Path], stem: str) -> Optional[Path]:
@@ -3463,6 +3539,7 @@ def _save(fig: plt.Figure, out_dir: Optional[Path], stem: str) -> Optional[Path]
 
     Returns the saved path, or ``None`` if ``out_dir`` is ``None``.
     """
+    style_method_labels(fig)
     saved: Optional[Path] = None
     if out_dir is not None:
         out_dir = Path(out_dir)
@@ -3506,7 +3583,6 @@ __all__ = [
     "compute_time_boxplot",
     "rank_heatmap",
     "rank_boxplots",
-    "hpo_improvement_bars",
     "runtime_performance_scatter",
     "foundation_vs_baseline_size_trend",
     "foundation_vs_baseline_imbalance_trend",

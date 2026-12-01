@@ -628,7 +628,7 @@ def run_talent_method(
     cat_nan_policy: Optional[str] = None,
     max_epoch: int = 200,
     batch_size: int = 1024,
-    tune: bool = False,
+    tune: Optional[bool] = None,
     n_trials: int = 50,
     early_stopping: bool = True,
     early_stopping_patience: int = 16,
@@ -656,6 +656,8 @@ def run_talent_method(
         ``{fold_id: fold_result_dict}`` where ``fold_result_dict`` has the
         keys documented on :class:`_FoldResult.to_dict`.
     """
+    if tune is None and method in METHOD_REGISTRY:
+        tune = get_method_spec(method).supports_hpo
     _setup_lightgbm_verbosity()
     if method not in METHOD_REGISTRY:
         raise ValueError(

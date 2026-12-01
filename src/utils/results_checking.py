@@ -71,7 +71,7 @@ def expected_points(experiment: str, *, paper_methods: bool = False,
     exp = experiment.lower()
     expected: set = set()
     for cell in _build_task_list(config):
-        for pt in _sweep_points(exp, config, cell):
+        for pt in _sweep_points(exp, config, cell, archived=paper_methods):
             expected.add((cell["task"], cell["dataset"], pt["name"]))
     return expected, cv
 
@@ -116,7 +116,7 @@ def sweep_axis(name: str) -> Optional[Tuple[str, float]]:
     """
     if "__" not in name:
         return None
-    suffix = name.split("__", 1)[1]
+    suffix = name.split("__", 1)[1].removeprefix("HPO__")
     for axis in ("row", "min"):
         if suffix.startswith(axis):
             raw = suffix[len(axis):].replace("p", ".")
@@ -494,12 +494,7 @@ def plot_metric_distributions(audit: Audit, metric: str = "AUC", ax=None):
 
 
 def plot_sweep_curves(audit: Audit, task: str, metric: str = "AUC", ax=None):
-    """For Exp 2/3: metric vs sweep value -- ONE line per METHOD, the metric
-    averaged over every included dataset at each sweep value (+-1 std band).
-
-    One call per task gives the two headline graphs (PD and LGD). Holes in a
-    line still reveal missing sweep points.
-    """
+    """Plot each method's mean score across available datasets at each sweep value."""
     plt, _ = _import_plt()
     df = audit.table
     if df.empty or "sweep_value" not in df.columns or metric not in df.columns:
@@ -510,15 +505,10 @@ def plot_sweep_curves(audit: Audit, task: str, metric: str = "AUC", ax=None):
         return None
     if ax is None:
         _, ax = _p.subplots(figsize=(10, 6))
-    grp = (sub.groupby(["base_method", "sweep_value"])[metric]
-           .agg(["mean", "std"]).reset_index())
+    grp = sub.groupby(["base_method", "sweep_value"])[metric].mean().reset_index()
     for meth, g in grp.groupby("base_method"):
         g = g.sort_values("sweep_value")
-        line, = ax.plot(g["sweep_value"], g["mean"], marker="o", ms=3, lw=1.8,
-                        label=meth)
-        ax.fill_between(g["sweep_value"], g["mean"] - g["std"].fillna(0),
-                        g["mean"] + g["std"].fillna(0),
-                        alpha=0.12, color=line.get_color())
+        ax.plot(g["sweep_value"], g[metric], marker="o", ms=3, lw=1.8, label=meth)
     axis = sub["sweep_axis"].iloc[0] if "sweep_axis" in sub.columns else "sweep"
     ax.set_xlabel(axis)
     ax.set_ylabel(metric)

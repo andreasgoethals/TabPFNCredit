@@ -46,7 +46,7 @@ import matplotlib.pyplot as plt
 # (same fonts, the crimson foundation-model highlight, R2 -> R²).
 from src.visualizations.experiment_plots import (  # noqa: E402
     TICK_FS, LABEL_FS, TITLE_FS, VALUE_FS, NOTE_FS, EDGE_LW,
-    _pretty_metric, _color_foundation_ticks, _foundation_methods,
+    _pretty_metric, _color_foundation_ticks, _foundation_methods, style_method_labels,
     _hbar_figsize, _matrix_geometry, MATRIX_CBAR_KW,
     method_class_colors, method_class_legend,
 )
@@ -101,6 +101,18 @@ def metric_matrix(
     return mat
 
 
+def paired_effect_table(matrix: pd.DataFrame, reference: str) -> pd.DataFrame:
+    """Summarize higher-is-better score differences on matched datasets."""
+    baseline = matrix.reindex(columns=[reference])[reference]
+    differences = matrix.drop(columns=reference, errors="ignore").sub(baseline, axis=0)
+    differences = differences.dropna(axis=1, how="all")
+    return pd.DataFrame({
+        "Datasets": differences.count(), "Median gain": differences.median(),
+        "Wins": differences.gt(0).sum(), "Ties": differences.eq(0).sum(),
+        "Losses": differences.lt(0).sum(),
+    }).sort_values("Median gain", ascending=False)
+
+
 def average_ranks(matrix: pd.DataFrame, *, higher_is_better: bool = True) -> pd.Series:
     """Average rank per method (rank 1 = best; ties get average ranks)."""
     ranks = matrix.rank(axis=1, ascending=not higher_is_better)
@@ -118,8 +130,13 @@ def friedman_test(matrix: pd.DataFrame, *, higher_is_better: bool = True) -> Dic
     F_F    = (N-1) chi2_F / (N(k-1) - chi2_F)   ~  F((k-1), (k-1)(N-1))
     """
     N, k = matrix.shape
-    R = average_ranks(matrix, higher_is_better=higher_is_better)
-    chi2 = 12.0 * N / (k * (k + 1)) * (float((R ** 2).sum()) - k * (k + 1) ** 2 / 4.0)
+    if N < 2 or k < 2 or not np.isfinite(matrix.to_numpy(dtype=float)).all():
+        raise ValueError("Friedman requires a complete panel of at least two datasets and methods")
+    ranks = matrix.rank(axis=1, ascending=not higher_is_better).to_numpy()
+    centered = ranks - (k + 1) / 2
+    # The observed within-block rank variance accounts for tied observations.
+    variance = np.square(centered).sum()
+    chi2 = (k - 1) * np.square(centered.sum(axis=0)).sum() / variance if variance else 0.0
     p_chi2 = float(ss.chi2.sf(chi2, k - 1))
     denom = N * (k - 1) - chi2
     if denom <= 0:  # extreme case: chi2 at its maximum
@@ -156,8 +173,8 @@ def friedman_aligned_ranks_test(matrix: pd.DataFrame, *, higher_is_better: bool 
     kN = k * N
     # numerator: (k-1) [ Σ R_j² − (k N² / 4)(kN+1)² ]
     num = (k - 1) * (float((Rj ** 2).sum()) - (k * N ** 2 / 4.0) * (kN + 1) ** 2)
-    den = (kN * (kN + 1) * (2 * kN + 1)) / 6.0 - (1.0 / k) * float((Ri ** 2).sum())
-    T = num / den if den != 0 else float("inf")
+    den = float(np.square(ranks - Ri[:, None] / k).sum())
+    T = num / den if den else 0.0
     return {"N": N, "k": k, "aligned_ranks_chi2": float(T),
             "p": float(ss.chi2.sf(T, k - 1))}
 
@@ -180,7 +197,9 @@ def quade_test(matrix: pd.DataFrame, *, higher_is_better: bool = True) -> Dict[s
     Sj = S.sum(axis=0)
     A = float((S ** 2).sum())
     B = float((Sj ** 2).sum()) / N
-    if A == B:                                                 # degenerate (all blocks identical)
+    if A == 0:
+        return {"N": N, "k": k, "quade_F": 0.0, "p": 1.0}
+    if A == B:
         return {"N": N, "k": k, "quade_F": float("inf"), "p": 0.0}
     F = (N - 1) * B / (A - B)
     return {"N": N, "k": k, "quade_F": float(F),
@@ -230,15 +249,12 @@ def bayesian_sign_test(
     """Bayesian sign test with a region of practical equivalence (ROPE)
     (Benavoli, Corani, Demšar & Zaffalon 2017, *JMLR* 18 — "Time for a change").
 
-    A modern complement to null-hypothesis testing that sidesteps the
-    multiple-comparison / family-wise-error explosion entirely: instead of a
-    p-value it returns the posterior probability that method ``a`` is
-    practically better (``P_right``), that the two are practically equivalent
-    (``P_rope``, both within ``rope`` of each other), or that ``b`` is better
-    (``P_left``). Per-dataset differences ``a-b`` are classified into the three
-    regions and a symmetric Dirichlet prior (total mass ``prior_strength``) is
-    updated to a Dirichlet posterior, summarised in closed form and by
-    Monte-Carlo (which region is most probable).
+    Each dataset contributes one paired difference to the left, equivalent
+    or right region. A symmetric Dirichlet prior of total mass
+    ``prior_strength`` gives posterior mean region probabilities ``P_left``,
+    ``P_rope`` and ``P_right``. The ``*_is_max`` fields estimate how often
+    each region has the largest probability in posterior draws. These
+    quantities describe the selected pair under the specified margin.
     """
     d = np.asarray(a, float) - np.asarray(b, float)
     n_left = int((d < -rope).sum())          # b practically better
@@ -276,9 +292,10 @@ def bayesian_signed_rank_test(
     SIGN test (:func:`bayesian_sign_test`), it uses the *magnitudes* of the
     per-dataset differences via their Walsh averages ``(z_i + z_j)/2``, under a
     Dirichlet-process prior (one pseudo-observation at 0 with concentration
-    ``s``). Returns the posterior probability that method ``a`` is practically
-    better (``P_right``), that the two are within the ROPE (``P_rope``), or that
-    ``b`` is better (``P_left``) -- no multiple-comparison correction needed.
+    ``s``). The ``P_left``, ``P_rope`` and ``P_right`` fields give the mean
+    posterior mass of Walsh averages in each region. The ``*_is_max`` fields
+    give the fraction of posterior draws in which that region has the
+    largest mass.
     """
     z = np.asarray(a, float) - np.asarray(b, float)
     n = z.size
@@ -315,12 +332,32 @@ def format_apv_table(tab: pd.DataFrame, decimals: int = 4) -> pd.DataFrame:
 
 
 def sign_test(a: Sequence[float], b: Sequence[float]) -> Dict[str, float]:
-    """Sign test on win counts (Demšar §3.1.4); ties split evenly."""
+    """Exact two-sided sign test conditional on the number of non-tied pairs."""
     a, b = np.asarray(a, float), np.asarray(b, float)
-    wins = float((a > b).sum()) + 0.5 * float((a == b).sum())
-    n = len(a)
-    p = float(ss.binomtest(int(round(wins)), n, 0.5, alternative="two-sided").pvalue)
-    return {"wins": wins, "n": n, "p": p}
+    wins = int((a > b).sum())
+    n = wins + int((a < b).sum())
+    p = float(ss.binomtest(wins, n, 0.5).pvalue) if n else 1.0
+    return {"wins": wins, "n": n, "ties": int((a == b).sum()), "p": p}
+
+
+def paired_portfolio_effect(gains: pd.Series, confidence: float = 0.95) -> pd.Series:
+    """Median paired gain and a distribution-free order-statistic interval across datasets."""
+    values = np.sort(gains.dropna().to_numpy(dtype=float))
+    if not len(values) or not np.isfinite(values).all() or not 0 < confidence < 1:
+        raise ValueError("Expected finite paired differences and a confidence level between zero and one")
+    n = len(values)
+    # Invert the two-sided binomial sign test. Small samples can require
+    # unbounded endpoints to attain the requested coverage.
+    indices = np.arange(1, (n + 1) // 2 + 1)
+    coverage = 1 - 2 * ss.binom.cdf(indices - 1, n, 0.5)
+    eligible = indices[coverage >= confidence]
+    k = int(eligible[-1]) if len(eligible) else 0
+    test = sign_test(values, np.zeros(n))
+    return pd.Series({"Datasets": n, "Mean difference": values.mean(), "Median difference": np.median(values),
+                      "Median interval, lower": values[k - 1] if k else -np.inf,
+                      "Median interval, upper": values[-k] if k else np.inf,
+                      "Wins": test["wins"], "Ties": test["ties"], "Losses": test["n"] - test["wins"],
+                      "Exact two-sided sign p": test["p"]})
 
 
 # ============================================================================
@@ -461,7 +498,7 @@ def pairwise_apv_table(
 ) -> pd.DataFrame:
     """All-pairwise comparisons with the García & Herrera (2008) APVs.
 
-    Columns: ``nemenyi`` (= unadjusted * m), ``holm``, ``shaffer`` (static),
+    Columns include the studentized-range ``nemenyi``, ``bonferroni``, ``holm``, ``shaffer`` (static),
     ``bergmann_hommel`` (dynamic; only computed when k <= ``bergmann_max_k``
     because it enumerates exhaustive hypothesis sets, which grows
     super-exponentially in k).
@@ -472,7 +509,9 @@ def pairwise_apv_table(
     k = matrix.shape[1]
     idx = np.arange(1, m + 1)
 
-    tab["nemenyi"] = np.minimum(p * m, 1.0)
+    distances, inverse = np.unique(np.abs(tab["z"].to_numpy()), return_inverse=True)
+    tab["nemenyi"] = ss.studentized_range.sf(math.sqrt(2) * distances, k, np.inf)[inverse]
+    tab["bonferroni"] = np.minimum(p * m, 1.0)
     tab["holm"] = np.minimum(np.maximum.accumulate((m - idx + 1) * p), 1.0)
 
     # Shaffer static: t_i = max #hypotheses that can be simultaneously true
@@ -495,7 +534,7 @@ def pairwise_apv_table(
             h = tuple(sorted((r.method_1, r.method_2)))
             v = max((val for I, val in ex_stats if h in I), default=r.p_unadjusted)
             bh.append(min(v, 1.0))
-        tab["bergmann_hommel"] = np.minimum(np.maximum.accumulate(np.array(bh)), 1.0)
+        tab["bergmann_hommel"] = bh
     else:
         tab["bergmann_hommel"] = np.nan
         print(f"[stat] Bergmann-Hommel skipped (k={k} > {bergmann_max_k}; "
@@ -605,8 +644,8 @@ def wilcoxon_holm_pairwise(
 ) -> pd.DataFrame:
     """All-pairs Wilcoxon signed-rank tests + Holm step-down adjustment.
 
-    For every method pair the null is a zero median performance difference
-    across datasets (Wilcoxon, zsplit zero handling per Demsar). Holm's
+    For every method pair the null is that the distribution of paired
+    differences is symmetric about zero. Zero differences use zsplit. Holm's
     correction is applied over ALL k(k-1)/2 pairs. Returns one row per pair:
     wins/losses/ties (from ``higher_is_better`` direction), ``p_unadjusted``,
     ``p_holm`` and ``significant`` (p_holm <= alpha).
@@ -616,7 +655,7 @@ def wilcoxon_holm_pairwise(
     for m1, m2 in itertools.combinations(matrix.columns, 2):
         a, b = matrix[m1].to_numpy(float), matrix[m2].to_numpy(float)
         d = sign * (a - b)
-        if np.allclose(d, 0):
+        if np.all(d == 0):
             p = 1.0
         else:
             p = float(ss.wilcoxon(a, b, zero_method="zsplit",
@@ -655,8 +694,10 @@ def ttest_holm_pairwise(
     for m1, m2 in itertools.combinations(matrix.columns, 2):
         a, b = matrix[m1].to_numpy(float), matrix[m2].to_numpy(float)
         d = sign * (a - b)
-        if np.allclose(a, b) or np.std(a - b) == 0:
+        if np.all(d == 0):
             t_stat, p = 0.0, 1.0
+        elif np.ptp(d) == 0:
+            t_stat, p = float(np.copysign(np.inf, a[0] - b[0])), 0.0
         else:
             res = ss.ttest_rel(a, b)
             t_stat, p = float(res.statistic), float(res.pvalue)
@@ -1144,12 +1185,7 @@ def statistical_report(
     control: Optional[str] = None,
     alpha: float = 0.05,
 ) -> str:
-    """One copy-pasteable plain-text report of EVERY test in the statistical
-    section: PAMA, average ranks, Friedman/Iman-Davenport, Friedman Aligned
-    Ranks, Quade, the Nemenyi critical difference, the Holm-corrected Wilcoxon
-    AND paired-t significant pairs, the García & Herrera all-pairwise adjusted
-    p-values, and the Bayesian signed-rank verdicts for the focus methods. Built
-    to be pasted into another tool/LLM for interpretation."""
+    """Summarize ranks, omnibus tests and pairwise comparisons across datasets."""
     matrix = metric_matrix(df, metric)
     k, N = matrix.shape[1], matrix.shape[0]
     pm = _pretty_metric(metric)
@@ -1210,13 +1246,6 @@ def statistical_report(
     except Exception as exc:  # noqa: BLE001
         out.append(f"\n[7] All-pairwise APVs — unavailable ({exc})")
 
-    # [8] must ALWAYS appear. It used to be emitted only when `focus` named at
-    # least two methods present in the matrix -- and no caller passed `focus`, so
-    # the battery silently stopped at [7] while the section header promised a
-    # "Bayesian ROPE" analysis. The numbers existed on screen (the notebooks
-    # render them through the display channel) but never reached this report or
-    # All_Results.md, so they could not be audited. When no focus is given, fall
-    # back to the best-ranked methods rather than printing nothing.
     foc = [m for m in (focus or []) if m in matrix.columns]
     auto = ""
     if len(foc) < 2:
@@ -1226,16 +1255,15 @@ def statistical_report(
         out.append(f"\n[8] Bayesian signed-rank test (ROPE = +/-0.01) for "
                    f"{[str(m) for m in foc]}{auto}:")
         for x, y in itertools.combinations(foc, 2):
-            r = bayesian_signed_rank_test(matrix[x], matrix[y], rope=0.01)
-            out.append(f"      {x:14s} vs {y:14s}: P({x} better) = {r['P_right']:.3f}, "
-                       f"P(equivalent) = {r['P_rope']:.3f}, P({y} better) = {r['P_left']:.3f}")
+            direction = 1 if higher_is_better else -1
+            r = bayesian_signed_rank_test(direction * matrix[x], direction * matrix[y], rope=0.01)
+            out.append(f"      {x:14s} vs {y:14s}: posterior mean region masses, "
+                       f"P({x} better) = {r['P_right']:.3f}, P(within margin) = {r['P_rope']:.3f}, "
+                       f"P({y} better) = {r['P_left']:.3f}")
     else:
         out.append(f"\n[8] Bayesian signed-rank test — unavailable "
                    f"(needs >= 2 methods, matrix has {k}).")
 
-    # [9] The champion notebooks compare everything against one control with
-    # Bonferroni-Dunn. That table was previewed in the notebook but never
-    # printed, so it was missing from All_Results.md too.
     if control is not None:
         if control not in matrix.columns:
             out.append(f"\n[9] Control comparison — unavailable "
@@ -1269,6 +1297,7 @@ def statistical_report(
 
 
 def _finish(fig, out_path: Optional[Path]):
+    style_method_labels(fig)
     saved = None
     if out_path is not None:
         out_path = Path(out_path)

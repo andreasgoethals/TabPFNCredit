@@ -28,12 +28,12 @@ exclude:
 
 champions:
   pd:
-    - tabpfn_v3         # foundation-model champion (also the control method)
+    - tabpfn_v3_5       # control: replace this first entry to compare a different TFM
     - catboost          # gradient-boosting champion
     - t2gformer         # deep-tabular champion
     - LogReg            # classical champion
   lgd:
-    - tabpfn_v3         # foundation-model champion (also the control method)
+    - tabpfn_v3_5       # control: replace this first entry to compare a different TFM
     - catboost          # gradient-boosting champion
     - realmlp              # deep-tabular champion
     - LinearRegression  # classical champion

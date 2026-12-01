@@ -6,9 +6,9 @@ from src.methods.method_names import METHOD_DISPLAY_NAMES, display_name
 # The standard names that MUST render exactly as the paper's method table.
 EXPECTED = {
     # Foundation
-    "tabpfn": "TabPFN", "tabpfn_v2": "TabPFNv2", "tabpfn_v2_5": "TabPFN-2.5",
-    "tabpfn_v3": "TabPFN-3", "tabpfn_real": "Real-TabPFN", "tabicl": "TabICL",
-    "tabicl_v2": "TabICLv2", "tabdpt": "TabDPT", "mitra": "Mitra",
+    "tabpfn": "TabPFN v1", "tabpfn_v2": "TabPFNv2", "tabpfn_v2_5": "TabPFN-2.5",
+    "tabpfn_v3": "TabPFN-3", "tabpfn_real": "Real-TabPFN", "tabicl": "TabICL v1",
+    "tabicl_v2": "TabICLv2", "tabdpt": "TabDPT", "mitra": "Mitra v1",
     # Tree boosting
     "catboost": "CatBoost", "lightgbm": "LightGBM", "xgboost": "XGBoost",
     # Transformers
