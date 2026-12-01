@@ -209,10 +209,13 @@ def latex_caption_block(stem: str, label_stem: Optional[str] = None) -> str:
         if parts[1].endswith("_stats"):
             if "_pama" in stem:
                 caption += " Only folds with scores for every learner are included. The foundation-model share counts each fold once."
+            elif stem.endswith("_stat_effects"):
+                caption += " Each method is compared on its available matched datasets."
             else:
                 caption += " The comparison includes learners with scores on all datasets."
         elif parts[1].endswith("_family"):
             caption += " Champion-level comparison: one representative per model family."
+    caption = re.sub(r"(?<!\\)%", r"\\%", caption)
     return f"\\caption{{{caption}}}\n\\label{{fig:{_latex_label(label_stem or stem)}}}"
 
 
@@ -246,13 +249,33 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
             f"across available datasets at each {'dataset size' if g[0] == '2' else 'minority-class proportion'}.")),
     ])
 
+    R.append((
+        r"^(pd|lgd)_sweep_grid_(row_limit|minority_proportion)_(auc|r2|ap_adjusted)$",
+        lambda g: ((S_PERDS, -1, 0), f"Mean held-out {METRIC_DISPLAY[g[2]]} by "
+                   + ("dataset size before splitting (logarithmic row scale)" if g[1] == "row_limit"
+                      else "minority-class proportion")
+                   + f" for {TASK_NAME[g[0]]}. Each panel is one dataset. Lines join observed "
+                   "fold means for the same method. All panels use the same axes."),
+    ))
+    stat_descriptions = {
+        "effects": "Signed score differences from the named reference. Each point compares the two methods on one dataset. Diamonds mark median differences. Positive values favour the method on the vertical axis.",
+        "omnibus": "Omnibus tests of equal model performance across the shared dataset panel. Points are unrounded p-values. The dashed line marks 0.05. The Iman–Davenport result is the F approximation to Friedman’s statistic.",
+        "holm": "Number of method pairs reaching the 5% threshold before and after Holm adjustment. Wilcoxon signed-rank and paired t-tests compare scores on matched datasets. Holm is applied separately to each family of all pairwise tests.",
+        "control": "Holm-adjusted p-values for rank comparisons with the selected foundation-model control. Each point represents one competing family representative. The dashed line marks 0.05.",
+        "probability": "Bayesian signed-rank comparison of paired dataset scores. Segments give posterior mass for the first model scoring higher, practical equivalence within 0.01 score units, and the second model scoring higher. Each comparison sums to 100%.",
+    }
+    R.append((
+        r"^(pd|lgd)_stat_(effects|omnibus|holm|control|probability)$",
+        lambda g: ((S_STAT, list(stat_descriptions).index(g[1]), 0),
+                   f"{stat_descriptions[g[1]]} The outcome is {'AUC for default prediction' if g[0] == 'pd' else '$R^2$ for loss given default'}."),
+    ))
     # ---- data exploration ----
     R.append((
         r"^(pd|lgd)_dataset_sizes$",
         lambda g: (
             (S_DATA, 0, g[0]),
             f"Number of observations per processed {TASK_NAME[g[0]]} dataset. "
-            "Bar lengths use a logarithmic scale and labels give the exact row counts.",
+            "Each point marks one dataset on a logarithmic axis. Labels give its exact row count.",
         ),
     ))
     R.append((
@@ -265,7 +288,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_DATA, 1, g[0]),
             "Distribution of realized loss given default (LGD) in each processed dataset. "
-            "Histograms and red density curves show individual losses. Vertical lines mark the mean and median.",
+            "Histograms show the empirical density. A smooth curve estimates the density of realised losses. Vertical lines mark the mean and median.",
         ),
     ))
     R.append((
@@ -273,7 +296,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_DATA, 2, g[0]),
             f"Pairwise Pearson correlations among the numerical features of {_dataset(g[0])}. "
-            "Color indicates the sign and magnitude of the correlation between two features.",
+            "Each feature pair is shown once in the lower triangle. Undefined correlations are blank.",
         ),
     ))
     R.append((
@@ -290,7 +313,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
             (S_DATA, 9, "overview"),
             "Dataset size, number of processed features and percentage of defaults across "
             "the credit benchmark. Colors distinguish probability-of-default and loss-given-default "
-            "datasets. Default percentages apply to the classification datasets.",
+            "datasets. Each row follows the same dataset across all three panels. Default prevalence applies only to classification.",
         ),
     ))
 
@@ -311,7 +334,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
             (S_MATRIX, _metric_rank(g[1]), _VIEW["bar_mean"]),
             _with_foundation_note(
                 f"Mean {METRIC_DISPLAY[g[1]]} for each method on {TASK_NAME[g[0]]} datasets. "
-                "Bars are ordered best to worst. Bar fill encodes the model class."
+                "Bars are ordered best to worst. Whiskers run from the 25th to the 75th percentile of the dataset means. Bar fill identifies the model class."
             ),
         ),
     ))
@@ -341,7 +364,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
             (S_MATRIX, _metric_rank(g[1]), _VIEW["ranking"]),
             _with_foundation_note(
                 f"Mean rank of each method across {TASK_NAME[g[0]]} datasets, based on {METRIC_DISPLAY[g[1]]}. "
-                "Lower ranks are better. Bar fill encodes the model class."
+                "Lower ranks are better. Whiskers run from the 25th to the 75th percentile of the dataset ranks. Bar fill identifies the model class."
             ),
         ),
     ))
@@ -405,7 +428,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
             _with_foundation_note(
                 f"Mean measured seconds per {TASK_NAME[g[0]]} evaluation fold, split into "
                 "hyperparameter search, final fit or in-context setup, and held-out inference. "
-                "Methods are ordered by total measured time, cheapest first; the axis is logarithmic. "
+                "The fourth bar sums the three stages when all are known. Durations use a logarithmic axis. "
                 "\"none\" marks a method that runs no search. Hatched bars were measured on CPU, "
                 "the remainder on one NVIDIA H100 GPU, so absolute times are not hardware-matched."
             ),
@@ -450,8 +473,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
             f"Paired differences in {METRIC_DISPLAY[g[1]]} for {TASK_NAME[g[0]]} between each "
             "foundation model and tuned CatBoost. A circle is the mean difference across "
             "the five matched test folds of one dataset. Positive values favor the foundation "
-            "model. Diamonds show medians over available datasets. Counts give complete "
-            "pairs relative to the datasets represented in the report.",
+            "model. Diamonds show medians over available datasets. Counts show datasets with a strictly positive gain divided by datasets with all five matched folds. Ties count only in the denominator.",
         ),
     ))
     R.append((
@@ -931,7 +953,7 @@ def generate_captions(
     out = figures_root / "CAPTIONS.md"
     if not dry_run:
         figures_root.mkdir(parents=True, exist_ok=True)
-        out.write_text(header + "\n" + "\n".join(body) + "\n", encoding="utf-8")
+        out.write_text(header + "\n" + "\n".join(body).rstrip() + "\n", encoding="utf-8")
     return [out]
 
 

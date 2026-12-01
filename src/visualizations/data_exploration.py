@@ -362,29 +362,33 @@ def _display_inline(fig: plt.Figure, *, dpi: int = 96) -> None:
     display(Image(data=buf.getvalue(), format="png"))
 
 
+_TASK_COLORS = {"pd": "#0072B2", "lgd": "#D55E00"}
+
+
 def plot_dataset_size_bar(
     task: str,
     *,
     out_path: Optional[Path] = None,
     figsize: Tuple[int, int] = (12, 6),
 ) -> Optional[Path]:
-    """Horizontal bar chart of row counts per dataset."""
+    """Show the observed row count for each dataset on a log scale."""
     df = processed_dataset_summary_table(task)
     if df.empty or "rows" not in df.columns:
         logger.warning("plot_dataset_size_bar(%s): no datasets to plot", task)
         return None
     df = df.sort_values("rows", ascending=True)
-    fig, ax = plt.subplots(figsize=figsize)
-    bars = ax.barh([_ds_name(d) for d in df["dataset"]], df["rows"],
-                   color=sns.color_palette("viridis", len(df)))
-    for bar, value in zip(bars, df["rows"]):
-        ax.text(bar.get_width() * 1.01, bar.get_y() + bar.get_height() / 2,
-                f"{value:,}", va="center", fontsize=9)
-    ax.set_xlabel("Number of rows")
-    ax.set_ylabel("Dataset")
-    ax.set_title(f"{task.upper()} dataset sizes (processed)")
+    fig, ax = plt.subplots(figsize=figsize, layout="constrained")
+    y = np.arange(len(df))
+    ax.scatter(df["rows"], y, s=60, color=_TASK_COLORS[task], zorder=3)
+    ax.set_yticks(y, [_ds_name(d) for d in df["dataset"]])
+    for pos, count in zip(y, df["rows"]):
+        ax.annotate(f"{count:,}", (count, pos), xytext=(7, 0), textcoords="offset points",
+                    va="center", fontsize=10)
     ax.set_xscale("log")
-    plt.tight_layout()
+    ax.margins(x=.18, y=.07)
+    ax.grid(axis="y", alpha=.13)
+    ax.set_xlabel("Processed observations (rows, log scale)")
+    ax.set_title(f"{task.upper()} · Sample size by dataset")
     return save_or_show(fig, out_path)
 
 
@@ -400,13 +404,15 @@ def plot_target_balance(
         return None
     fig, ax = plt.subplots(figsize=figsize)
     bars = ax.barh([_ds_name(d) for d in df["dataset"]], df["positive_rate"] * 100,
-                   color=sns.color_palette("rocket", len(df)))
+                   color=_TASK_COLORS["pd"])
     for bar, value in zip(bars, df["positive_rate"] * 100):
         ax.text(bar.get_width() * 1.01, bar.get_y() + bar.get_height() / 2,
                 f"{value:.2f}%", va="center", fontsize=9)
-    ax.set_xlabel("Positive-class rate (%)")
+    ax.margins(x=.12)
+    ax.grid(axis="y", visible=False)
+    ax.set_xlabel("Observations in default (%)")
     ax.set_ylabel("Dataset")
-    ax.set_title("PD: positive-class rate per dataset (sorted ascending)")
+    ax.set_title("PD · Observed default prevalence")
     plt.tight_layout()
     return save_or_show(fig, out_path)
 
@@ -416,148 +422,40 @@ def plot_processed_dataset_overview_slide(
     out_path: Optional[Path] = None,
     figsize: Tuple[float, float] = (16.0, 9.0),
 ) -> Optional[Path]:
-    """Slide-wide three-panel overview of processed dataset size and imbalance.
+    """Compare dimensions and default prevalence on one shared dataset axis."""
+    from matplotlib.lines import Line2D
 
-    The output is deliberately 16:9 so the saved PDF can fill a Google Slides
-    widescreen slide without extra cropping: rows, total processed features,
-    and PD positive-class rate are shown side by side in one row.
-    """
-    from matplotlib.patches import Patch
-    from matplotlib.ticker import FuncFormatter
-
-    summaries = []
-    for task in ("pd", "lgd"):
-        df = processed_dataset_summary_table(task)
-        if not df.empty:
-            summaries.append(df)
-    if not summaries:
-        logger.warning("plot_processed_dataset_overview_slide: no processed datasets to plot")
+    overview = pd.concat([processed_dataset_summary_table(task) for task in ("pd", "lgd")],
+                         ignore_index=True)
+    if overview.empty:
         return None
-    overview = pd.concat(summaries, ignore_index=True)
-
-    balance = pd_target_balance_table()
-    if balance.empty:
-        logger.warning("plot_processed_dataset_overview_slide: no PD class-balance data to plot")
-        return None
-
-    task_colors = {"pd": "#4477AA", "lgd": "#EE7733"}  # colour-blind-safe blue/orange
-
-    def _dataset_label(name: str) -> str:
-        return _ds_name(name)          # registry label (anonymised if proprietary)
-
-    def _count_tick(x: float, _pos: int) -> str:
-        if x >= 1_000_000:
-            return f"{x / 1_000_000:g}M"
-        if x >= 1_000:
-            return f"{x / 1_000:g}k"
-        return f"{x:g}"
-
-    def _count_label(value: float) -> str:
-        if value >= 1_000_000:
-            return f"{value / 1_000_000:.1f}M"
-        if value >= 10_000:
-            return f"{value / 1_000:.0f}k"
-        if value >= 1_000:
-            return f"{value / 1_000:.1f}k"
-        return f"{value:.0f}"
-
-    def _draw_count_panel(
-        ax: plt.Axes,
-        df: pd.DataFrame,
-        value_col: str,
-        title: str,
-        xlabel: str,
-    ) -> None:
-        ordered = df.sort_values(value_col, ascending=False).reset_index(drop=True)
-        y = np.arange(len(ordered))
-        colors = ordered["task"].map(task_colors).tolist()
-        ax.barh(y, ordered[value_col], color=colors, edgecolor="black", linewidth=0.35)
-        ax.set_yticks(y)
-        ax.set_yticklabels([_dataset_label(d) for d in ordered["dataset"]], fontsize=7)
-        ax.invert_yaxis()
-        ax.set_xscale("log")
-        ax.xaxis.set_major_formatter(FuncFormatter(_count_tick))
-        ax.set_xlabel(xlabel, fontweight="bold")
-        ax.set_title(title, fontweight="bold", pad=8)
-        ax.grid(axis="x", alpha=0.25)
-        ax.grid(axis="y", visible=False)
-        ax.set_axisbelow(True)
-        min_value = max(1.0, float(ordered[value_col].min()))
-        max_value = float(ordered[value_col].max())
-        left = 1.0 if min_value <= 10 else 10 ** np.floor(np.log10(min_value / 2))
-        ax.set_xlim(left=left, right=max_value * 2.2)
-        for yi, value in zip(y, ordered[value_col]):
-            ax.annotate(
-                _count_label(float(value)),
-                xy=(float(value), yi),
-                xytext=(4, 0),
-                textcoords="offset points",
-                va="center",
-                ha="left",
-                fontsize=7,
-            )
-
-    def _draw_imbalance_panel(ax: plt.Axes, df: pd.DataFrame) -> None:
-        ordered = df.sort_values("positive_rate", ascending=True).reset_index(drop=True)
-        y = np.arange(len(ordered))
-        ax.barh(
-            y,
-            ordered["positive_rate"] * 100,
-            color=task_colors["pd"],
-            edgecolor="black",
-            linewidth=0.35,
-        )
-        ax.set_yticks(y)
-        ax.set_yticklabels([_dataset_label(d) for d in ordered["dataset"]], fontsize=7)
-        ax.invert_yaxis()
-        ax.set_xlim(0, 50)
-        ax.set_xlabel("Positive-class rate (%)", fontweight="bold")
-        ax.set_title("PD Class Imbalance", fontweight="bold", pad=8)
-        ax.grid(axis="x", alpha=0.25)
-        ax.grid(axis="y", visible=False)
-        ax.set_axisbelow(True)
-        ax.axvline(50, color="0.35", linestyle="--", linewidth=1.0)
-        for yi, value in zip(y, ordered["positive_rate"] * 100):
-            ax.annotate(
-                f"{value:.1f}%",
-                xy=(float(value), yi),
-                xytext=(4, 0),
-                textcoords="offset points",
-                va="center",
-                ha="left",
-                fontsize=7,
-            )
-
-    fig, axes = plt.subplots(1, 3, figsize=figsize)
-    _draw_count_panel(
-        axes[0],
-        overview,
-        "rows",
-        "Processed Rows",
-        "Rows (log scale)",
-    )
-    _draw_count_panel(
-        axes[1],
-        overview,
-        "n_total_features",
-        "Processed Features",
-        "Features (log scale)",
-    )
-    _draw_imbalance_panel(axes[2], balance)
-
-    handles = [
-        Patch(facecolor=task_colors["pd"], edgecolor="black", label="PD"),
-        Patch(facecolor=task_colors["lgd"], edgecolor="black", label="LGD"),
-    ]
-    fig.legend(
-        handles=handles,
-        loc="upper center",
-        ncol=2,
-        frameon=True,
-        bbox_to_anchor=(0.5, 0.925),
-    )
-    fig.suptitle("Processed Dataset Overview", fontsize=18, fontweight="bold", y=0.975)
-    fig.tight_layout(rect=(0, 0.02, 1, 0.89), w_pad=2.0)
+    overview = overview.sort_values(["task", "rows"], ascending=[False, False])
+    rates = pd_target_balance_table().set_index("dataset")["positive_rate"]
+    y = np.arange(len(overview))
+    fig, axes = plt.subplots(1, 3, sharey=True, figsize=figsize, layout="constrained")
+    for ax, col, title, xlabel in zip(
+        axes, ("rows", "n_total_features", "positive_rate"),
+        ("Sample size", "Input dimensions", "Default prevalence"),
+        ("Processed rows (log scale)", "Predictors (log scale)", "Observations in default (%)"),
+    ):
+        vals = overview[col] if col != "positive_rate" else overview["dataset"].map(rates) * 100
+        for task, marker in (("pd", "o"), ("lgd", "s")):
+            keep = overview["task"].eq(task) & vals.notna()
+            ax.scatter(vals[keep], y[keep], marker=marker, s=50, color=_TASK_COLORS[task], zorder=3)
+        ax.set_title(title)
+        ax.set_xlabel(xlabel)
+        ax.grid(axis="y", alpha=.18)
+        if col in ("rows", "n_total_features"):
+            ax.set_xscale("log")
+        else:
+            ax.set_xlim(left=0)
+    axes[0].set_yticks(y, [_ds_name(d) for d in overview.dataset])
+    axes[0].invert_yaxis()
+    fig.suptitle("Credit datasets used in the benchmark", fontweight="bold")
+    handles = [Line2D([], [], marker=m, color=_TASK_COLORS[t], linestyle="none", label=label)
+               for t, m, label in (("pd", "o", "Probability of default"),
+                                   ("lgd", "s", "Loss given default"))]
+    fig.legend(handles=handles, loc="outside lower center", ncol=2, frameon=False)
     return save_or_show(fig, out_path, bbox_inches=None)
 
 
@@ -570,9 +468,9 @@ def plot_lgd_target_hists(
 ) -> Optional[Path]:
     """Grid of LGD target distributions, **two panels per row**.
 
-    Each panel shows the target histogram (as a density), a red kernel-density
+    Each panel shows the target histogram (as a density), a kernel-density
     trend line over it, and vertical lines for the **mean** (solid orange) and
-    **median** (dashed green) -- distinct colour AND line style so the two are
+    **median** (dashed blue) -- distinct colour AND line style so the two are
     still distinguishable in greyscale. The panel title carries the dataset
     name (bold, enlarged), its row count, and the numeric mean and median. The
     colour key is a SINGLE figure-level legend at the top, so it can never sit
@@ -583,7 +481,7 @@ def plot_lgd_target_hists(
     from scipy.stats import gaussian_kde
 
     # Okabe-Ito colour-blind-safe hues; line style also distinguishes them.
-    C_DENSITY, C_MEAN, C_MEDIAN = "red", "#E69F00", "#009E73"  # red / orange / green
+    C_DENSITY, C_MEAN, C_MEDIAN = "#274356", "#D55E00", "#0072B2"
 
     candidates = [p.name for p in list_processed_datasets("lgd")]
     if not candidates:
@@ -608,9 +506,9 @@ def plot_lgd_target_hists(
     for ax, (dataset, y) in zip(axes.ravel(), pairs):
         y = y[np.isfinite(y)]
         mean, median = float(np.mean(y)), float(np.median(y))
-        ax.hist(y, bins=bins, density=True, color="steelblue",
+        ax.hist(y, bins=bins, density=True, color="#aec6d6",
                 edgecolor="white", alpha=0.85)
-        # Red density (KDE) trend line. Skip gracefully when the target is
+        # Kernel density estimate. Skip gracefully when the target is
         # degenerate (single value) -- gaussian_kde needs non-zero variance.
         if y.size > 1 and np.ptp(y) > 0:
             try:
@@ -620,15 +518,15 @@ def plot_lgd_target_hists(
             except Exception:  # pragma: no cover -- numerical edge case
                 pass
         ax.axvline(mean, color=C_MEAN, lw=2.0)              # orange, solid
-        ax.axvline(median, color=C_MEDIAN, lw=2.0, ls="--")  # green, dashed
+        ax.axvline(median, color=C_MEDIAN, lw=2.0, ls="--")  # blue, dashed
         # Two-line title: name + n, then the numeric mean / median.
         ax.set_title(
             f"{_ds_name(dataset)}   (n = {len(y):,})\n"
             f"mean = {mean:.3f}   median = {median:.3f}",
             fontsize=14, fontweight="bold",
         )
-        ax.set_xlabel("LGD target")
-        ax.set_ylabel("density")
+        ax.set_xlabel("Realised loss given default")
+        ax.set_ylabel("Probability density")
     for ax in axes.ravel()[len(pairs):]:
         ax.set_visible(False)
     # ONE shared colour key above all panels -- never overlaps the lines.
@@ -665,11 +563,12 @@ def plot_correlation_heatmap(
     cols = info.get("numerical_cols") if entry and not entry.proprietary else None
     cols = cols or [f"Feature {i + 1}" for i in range(N.shape[1])]
     df = pd.DataFrame(N, columns=cols)
-    corr = df.corr().fillna(0)
+    corr = df.corr()
     fig, ax = plt.subplots(figsize=figsize)
     sns.heatmap(corr, vmin=-1, vmax=1, cmap="vlag", center=0, square=True,
-                cbar_kws={"label": "Pearson r"}, ax=ax)
-    ax.set_title(f"{_ds_name(dataset)} -- numerical feature correlations")
+                mask=np.triu(np.ones(corr.shape, dtype=bool), k=1),
+                cbar_kws={"label": "Pearson correlation"}, ax=ax)
+    ax.set_title(f"{_ds_name(dataset)} · Numerical feature correlations")
     plt.tight_layout()
     return save_or_show(fig, out_path)
 
@@ -716,15 +615,15 @@ def plot_pca_2d(
     if task == "pd":
         for label, marker, alpha in [(0, "o", 0.5), (1, "^", 0.7)]:
             mask = y == label
-            ax.scatter(pcs[mask, 0], pcs[mask, 1], s=8, marker=marker, alpha=alpha,
-                       label=f"y={label} (n={mask.sum()})")
+            ax.scatter(pcs[mask, 0], pcs[mask, 1], s=8, marker=marker, alpha=alpha, color=("#0072B2", "#D55E00")[label],
+                       label=f"{('Non-default', 'Default')[label]} (n={mask.sum():,})")
         ax.legend(loc="best")
     else:
         sc = ax.scatter(pcs[:, 0], pcs[:, 1], s=8, c=y, cmap="viridis", alpha=0.7)
         plt.colorbar(sc, ax=ax, label="LGD target")
     ax.set_xlabel(f"PC1 ({pca.explained_variance_ratio_[0] * 100:.1f}% var)")
     ax.set_ylabel(f"PC2 ({pca.explained_variance_ratio_[1] * 100:.1f}% var)")
-    ax.set_title(f"{_ds_name(dataset)} -- 2D PCA (n_shown={len(y):,})")
+    ax.set_title(f"{_ds_name(dataset)} · Principal components (n = {len(y):,})")
     plt.tight_layout()
     return save_or_show(fig, out_path)
 

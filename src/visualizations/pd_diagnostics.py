@@ -45,13 +45,13 @@ def vehicle_results(folder=OUTPUT):
 
 def plot_vehicle(frame, out_dir):
     wide = frame.pivot(index=["fold", "context"], columns="model", values="auc")
-    fig, (ax, delta) = plt.subplots(1, 2, figsize=(9, 3.7), layout="constrained")
+    fig, (ax, delta) = plt.subplots(1, 2, figsize=(11, 5), layout="constrained")
     means = wide.groupby("context").mean()
     differences = wide.sub(wide["TabPFNv2"], axis=0).groupby("context").mean()
     for name, style, color in (
-        ("TabPFNv2", "o-", "C0"),
-        ("Real-TabPFN", "s--", "C1"),
-        ("TabPFNv2 + extra labels", "^:", "C2"),
+        ("TabPFNv2", "o-", "#0072B2"),
+        ("Real-TabPFN", "s--", "#D55E00"),
+        ("TabPFNv2 + extra labels", "^:", "#009E73"),
     ):
         ax.plot(means.index, means[name], style, color=color, label=name)
         if name != "TabPFNv2":
@@ -63,7 +63,10 @@ def plot_vehicle(frame, out_dir):
         panel.set_xlabel("Base labelled context (rows)")
     ax.set_ylabel("Mean held-out AUC")
     delta.set_ylabel("AUC gain over TabPFNv2")
-    ax.legend(fontsize=8)
+    ax.set_title("Held-out discrimination")
+    delta.set_title("Paired change in AUC")
+    fig.suptitle("Vehicle Loan · Effect of labelled context", fontweight="bold")
+    fig.legend(*ax.get_legend_handles_labels(), loc="outside lower center", ncol=3, frameon=False)
     _save(fig, out_dir, "pd_vehicle_context_checks")
     return means.join(
         differences[["Real-TabPFN", "TabPFNv2 + extra labels"]].add_prefix("Difference: ")
@@ -96,18 +99,23 @@ def add_hmeq_ablation(frame, folder):
 
 
 def plot_hmeq(scores, out_dir):
-    fig, ax = plt.subplots(figsize=(8, 4.8), layout="constrained")
+    fig, ax = plt.subplots(figsize=(10, max(5, .47 * scores.model.nunique() + 2.2)), layout="constrained")
     names = {
         "tabpfn_v3_5": "TabPFN-3.5",
         "LogReg": "Logistic regression",
         "catboost": "CatBoost",
     }
     for i, (_, values) in enumerate(scores.groupby("model", sort=False).auc):
-        ax.scatter(values, np.full(len(values), i), s=17, color="#48789d", alpha=0.6)
-        ax.scatter(values.mean(), i, s=36, marker="D", color="black")
+        ax.scatter(values, i + np.linspace(-.13, .13, len(values)), s=35, color="#0072B2",
+                   alpha=.72, label="Outer fold" if i == 0 else None)
+        ax.scatter(values.mean(), i, s=48, marker="D", color="#233343", label="Fold mean" if i == 0 else None)
     ax.set_yticks(
         range(scores.model.nunique()), labels=[names.get(m, m) for m in scores.model.unique()]
     )
     ax.invert_yaxis()
-    ax.set_xlabel("Held-out AUC (folds and their mean)")
+    ax.set_title("HMEQ · Held-out discrimination under the feature checks")
+    ax.set_xlabel("Held-out AUC")
+    ax.axvline(.5, ls="--", lw=1, color="0.4", label="Chance (0.5)")
+    ax.grid(axis="y", visible=False)
+    fig.legend(loc="outside lower center", ncol=3, frameon=False)
     _save(fig, out_dir, "pd_hmeq_audit")

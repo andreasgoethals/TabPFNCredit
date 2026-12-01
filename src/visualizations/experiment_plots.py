@@ -131,6 +131,8 @@ def _hbar_figsize(n: int) -> Tuple[float, float]:
 DEFAULT_RC = {
     "figure.figsize": FIG_WIDE,
     "savefig.dpi": 200,
+    "pdf.fonttype": 42,
+    "ps.fonttype": 42,
     "font.size": TICK_FS,
     "axes.titlesize": TITLE_FS,
     "axes.titleweight": "bold",
@@ -168,6 +170,11 @@ SWEEP_METHOD_COLORS = {
     "xgboost":          "#d62728",   # tab10 red
     "catboost":         "#9467bd",   # tab10 purple
 }
+_SWEEP_LINE_STYLES = {
+    "LogReg": ":", "LinearRegression": ":", "catboost": "--", "tabicl_v2": "-",
+    "tabpfn_v3_5": "-.", "tabpfn_v3": "-.",
+}
+
 # Remaining tab10 colours cycled for any method not pinned above.
 _SWEEP_FALLBACK_COLORS = [
     "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf", "#000000"
@@ -621,42 +628,37 @@ def _method_bar(
     value_fmt: Optional[str] = None,
     figsize: Optional[Tuple[float, float]] = None,
     y_floor: Optional[float] = None,
-    yerr: Optional[pd.Series] = None,
+    quartiles: Optional[pd.DataFrame] = None,
 ) -> Optional[Path]:
-    """Draw ordered, class-coloured bars with their numerical estimates.
-
-    ``yerr`` adds a spread whisker to every bar. A point estimate with no
-    indication of its spread invites the reader to treat a third-decimal
-    difference as real, so a bar chart of scores should carry one wherever the
-    spread is available. The lower arm is clipped at ``y_floor`` (the metric's
-    natural baseline) rather than drawn through it.
-    """
+    """Draw method estimates with optional empirical quartiles across datasets."""
     names = list(series.index)
     n = len(names)
     vals = series.to_numpy(dtype=float)
-    err = None
-    if yerr is not None:
-        up = np.nan_to_num(yerr.reindex(series.index).to_numpy(dtype=float))
-        down = up if y_floor is None else np.clip(vals - y_floor, 0.0, up)
-        err = np.vstack([down, up])
     fig, ax = plt.subplots(figsize=figsize or _vbar_figsize(n))
     bars = ax.bar(
         range(n), vals,
         # Bars are coloured by MODEL CLASS (the value is already printed on
         # each bar, so a value gradient would be redundant ink).
         color=method_class_colors(names), edgecolor="black", linewidth=EDGE_LW,
-        yerr=err, capsize=3,
-        error_kw={"ecolor": "#1f3864", "elinewidth": 1.1, "capthick": 1.1},
     )
+    tops = vals.copy()
+    if quartiles is not None:
+        bounds = quartiles.reindex(names)
+        low, high = bounds[0.25].to_numpy(), bounds[0.75].to_numpy()
+        ax.vlines(range(n), low, high, color="#263746", lw=1.5, zorder=4)
+        for end in (low, high):
+            ax.scatter(range(n), end, marker="_", color="#263746", s=38, zorder=4)
+        tops = np.fmax(vals, high)
+        if y_floor is not None and np.isfinite(low).any():
+            y_floor = min(y_floor, np.nanmin(low), np.nanmin(vals))
     if value_fmt is None:
         vmax = float(np.nanmax(np.abs(vals))) if n else 0.0
         value_fmt = "{:.3f}" if vmax < 10 else "{:.1f}"
     # Rotating the labels leaves room for a taller neighbouring bar.
-    ax.bar_label(bars, labels=[value_fmt.format(v) for v in vals],
-                 padding=5, fontsize=VALUE_FS,
-                 fontweight="bold", rotation=45)
+    for i, (value, top) in enumerate(zip(vals, tops)):
+        ax.annotate(value_fmt.format(value), (i, top), xytext=(0, 4), textcoords="offset points",
+                    ha="center", va="bottom", fontsize=VALUE_FS, fontweight="bold", rotation=45)
     head = 0.22
-    tops = vals if err is None else vals + err[1]
     if y_floor is not None:
         top = float(np.nanmax(tops)) if n else y_floor + 1.0
         span = max(top - y_floor, 1e-9)
@@ -1752,9 +1754,7 @@ def performance_heatmap(
     follows ``higher_is_better`` (e.g. highest AUC left; lowest Brier left).
     The colormap likewise maps green to good: pass ``higher_is_better=False``
     for lower-is-better metrics and the default cmap flips to ``RdYlGn_r``.
-    The annotation font auto-scales to the matrix width (and drops to 2
-    decimals for very wide pilot matrices) so the numbers stay readable, and
-    foundation-model column names are shown in red.
+    Values use three decimals by default. Annotation sizes adapt to the matrix width.
     """
     mean_col = _resolve_mean_column(df, metric)
     # Rows in PAPER order (public alphabetical, then proprietary) -- NOT
@@ -1770,8 +1770,8 @@ def performance_heatmap(
         cmap = "RdYlGn" if higher_is_better else "RdYlGn_r"
 
     n_rows, n_cols = pivot.shape
-    if fmt is None:  # fewer decimals when the matrix is wide, so digits fit
-        fmt = ".3f" if n_cols <= 30 else ".2f"
+    if fmt is None:
+        fmt = ".3f"
     fig, ax = plt.subplots(figsize=figsize or _heatmap_figsize(n_rows, n_cols))
     # A missing result left on the white page is indistinguishable from the
     # palest end of the colour map; grey says "no run" unambiguously.
@@ -1823,11 +1823,11 @@ def method_ranking_bars(
     pm = _pretty_metric(metric)
     return _method_bar(
         mean_rank, value_fmt="{:.2f}",
-        title=f"{task_name} method ranking by {pm} (mean across datasets; lower = better)",
+        title=f"{task_name} method ranking by {pm}\nBars show mean rank · Whiskers span the middle 50% of dataset ranks",
         ylabel=f"Mean rank ({pm}; lower is better)",
         stem=f"{task_name.lower()}_ranking_{metric.lower()}",
         out_dir=out_dir, figsize=figsize,
-        y_floor=0.0, yerr=ranks.std(axis=0),
+        y_floor=0.0, quartiles=ranks.quantile([0.25, 0.75]).T,
     )
 
 
@@ -2015,7 +2015,7 @@ def _add_raw_sweep_zoom(
             marker="o",
             ms=max(RUN_MS + 0.8, 2.1),
             lw=1.0,
-            color=s["color"],
+            color=s["color"], ls=_SWEEP_LINE_STYLES.get(s["method"], "-"),
             solid_capstyle="round",
         )
 
@@ -2092,7 +2092,8 @@ def _sweep_curve(
         else:
             y_arr = y.to_numpy(dtype=float)
             ax.plot(x, y_arr, marker="o", ms=RUN_MS, lw=1.2,
-                    label=_display_name(method), color=colors[method])
+                    label=_display_name(method), color=colors[method],
+                    ls=_SWEEP_LINE_STYLES.get(method, "-"))
             zoom_series.append({"method": method, "color": colors[method], "x": x, "y": y_arr})
     if logx:
         ax.set_xscale("log")
@@ -2107,6 +2108,12 @@ def _sweep_curve(
             zoom_limit=float(zoom_limit),
             title=zoom_title or f"x <= {zoom_limit:g}",
         )
+    if sweep_axis == "minority_proportion":
+        from matplotlib.ticker import PercentFormatter
+
+        ax.xaxis.set_major_formatter(PercentFormatter(1, decimals=1))
+        for inset in ax.child_axes:
+            inset.xaxis.set_major_formatter(PercentFormatter(1, decimals=1))
     pm = _pretty_metric(metric)
     ax.set_xlabel(xlabel, fontsize=LABEL_FS, fontweight="bold")
     ax.set_ylabel(f"{pm} (% of each method's own best)" if relative else pm,
@@ -2340,6 +2347,49 @@ def imbalance_curve_moving_average_with_dots(
     )
 
 
+def sweep_dataset_grid(df, metric, *, sweep_axis, task_name, out_dir):
+    """Use one panel per dataset and common scales to compare the observed sweeps."""
+    from matplotlib.ticker import PercentFormatter
+
+    col = _resolve_mean_column(df, metric)
+    sub = df.loc[df.sweep_axis.eq(sweep_axis)].dropna(subset=[col, "sweep_value"])
+    if sub.empty:
+        return
+    datasets = _ds_sorted(sub.dataset.unique())
+    methods = sorted(sub.method.unique(), key=_display_name)
+    colours = _sweep_colors(methods)
+    ncols = min(3, len(datasets))
+    nrows = math.ceil(len(datasets) / ncols)
+    fig, grid = plt.subplots(nrows, ncols, figsize=(4.2*ncols + .8, 2.45*nrows + 1.5),
+                             sharex=True, sharey=True, squeeze=False, layout="constrained")
+    handles = {}
+    for ax, dataset in zip(grid.flat, datasets):
+        scores = sub.loc[sub.dataset.eq(dataset)].groupby(["method", "sweep_value"])[col].mean()
+        for method in methods:
+            if method in scores.index.get_level_values("method"):
+                line, = ax.plot(scores[method], color=colours[method], ls=_SWEEP_LINE_STYLES.get(method, "-"),
+                                lw=1.6, label=_display_name(method))
+                handles[method] = line
+        ax.set_title(textwrap.fill(_ds_name(dataset), 30), fontsize=TICK_FS, pad=5)
+        if sweep_axis == "row_limit":
+            ax.set_xscale("log")
+        else:
+            ax.xaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+        ax.tick_params(labelsize=10)
+    for ax in list(grid.flat)[len(datasets):]:
+        ax.set_visible(False)
+    xlabel = "Dataset size before splitting (rows, log scale)" if sweep_axis == "row_limit" else "Minority-class proportion"
+    for j in range(ncols):
+        last = j + ((len(datasets) - 1 - j) // ncols) * ncols
+        grid.flat[last].set_xlabel(xlabel, fontsize=10)
+        grid.flat[last].tick_params(labelbottom=True)
+    fig.supylabel(f"Mean held-out {_pretty_metric(metric)}")
+    fig.suptitle(f"{task_name} · {_pretty_metric(metric)} across datasets", fontweight="bold")
+    fig.legend(handles=[handles[m] for m in methods], loc="outside lower center",
+               ncol=min(4, len(methods)), frameon=False)
+    return _save(fig, out_dir, f"{task_name.lower()}_sweep_grid_{sweep_axis}_{metric.lower()}")
+
+
 def per_dataset_sweep_curves(
     df: pd.DataFrame,
     metric: str,
@@ -2527,21 +2577,18 @@ def metric_bars(
     col = _resolve_mean_column(df, metric)
     grp = df.groupby("method")[col]
     vals = grp.agg(agg).sort_values(ascending=not higher_is_better)
-    # Spread over the observations the bar averages: pooled across dataset-fold
-    # scores when fold-level rows are supplied, across datasets otherwise. It is
-    # dispersion, not a confidence interval -- the paired tests in the
-    # statistical notebooks carry the inference.
-    spread = grp.std()
+    dataset_scores = df.groupby(["method", "dataset"])[col].mean()
+    quartiles = dataset_scores.groupby(level="method").quantile([0.25, 0.75]).unstack()
     pm = _pretty_metric(metric)
-    ylabel = f"{pm} ({agg} ± std)"
+    ylabel = pm
     return _method_bar(
         vals,
-        title=f"{task_name}: {agg} {pm} per method",
+        title=f"{task_name}: {agg} {pm} per method\nWhiskers span the middle 50% of dataset scores",
         ylabel=ylabel,
         stem=f"{task_name.lower()}_bar_{agg}_{metric.lower()}",
         out_dir=out_dir, figsize=figsize,
         y_floor=_metric_floor(metric, vals.to_numpy(float)),
-        yerr=spread,
+        quartiles=quartiles,
     )
 
 
@@ -3099,34 +3146,36 @@ def paired_foundation_gains(df: pd.DataFrame, metric: str, *, expected_folds: in
 def plot_paired_foundation_gains(gains: pd.DataFrame, metric: str, *, task: str,
                                  out_dir: Path | None = None) -> Path | None:
     """Show dataset variation and the median paired gain without imputing missing results."""
-    fig, ax = plt.subplots(figsize=(7.2, max(2.8, 1.4 + 0.34 * len(gains.columns))),
-                           layout="constrained")
-    positions = np.arange(len(gains.columns))
-    offsets = np.linspace(-0.20, 0.20, len(gains.index))
+    ordered = gains.dropna(axis=1, how="all")
+    ordered = ordered.loc[:, ordered.median().sort_values().index]
+    fig, (ax, counts) = plt.subplots(1, 2, sharey=True, width_ratios=(7, 1),
+                                     figsize=(10, max(4.5, .47 * len(ordered.columns) + 2.4)),
+                                     layout="constrained")
+    counts.set_axis_off()
+    counts.set_title("Wins / paired", fontsize=TICK_FS)
     labels = []
-    for y, method in zip(positions, gains.columns, strict=True):
-        series = gains[method]
-        observed = series.notna()
-        values = series[observed]
-        ax.scatter(values, y + offsets[observed], s=21, alpha=0.7,
-                   color=METHOD_CLASS_COLORS[FOUNDATION], linewidths=0)
-        if not values.empty:
-            ax.plot(values.median(), y, marker="D", markersize=5, color="black")
-        labels.append(f"{method}  ({len(values)}/{len(series)})")
-    ax.set_yticks(positions, labels, fontsize=9)
-    ax.tick_params(axis="x", labelsize=9)
+    for y, (method, scores) in enumerate(ordered.items()):
+        values = scores.dropna().sort_values()
+        offsets = np.linspace(-.15, .15, len(values)) if len(values) > 1 else [0]
+        ax.scatter(values, y + np.asarray(offsets), color=METHOD_CLASS_COLORS[FOUNDATION],
+                   alpha=.65, s=33, edgecolors="white", linewidths=.4, label="Dataset" if y == 0 else None)
+        ax.scatter(values.median(), y, marker="D", s=54, color="#233343",
+                   label="Median gain" if y == 0 else None, zorder=4)
+        labels.append(method)
+        counts.text(.5, y, f"{int(values.gt(0).sum())} / {len(values)}",
+                    transform=counts.get_yaxis_transform(), ha="center", va="center",
+                    fontsize=TICK_FS, fontweight="bold")
+    ax.set_yticks(range(len(labels)), labels)
+    ax.set_ylabel("Foundation model")
     if labels:
-        ax.set_ylim(len(labels) - 0.5, -0.5)
-    if gains.empty or not gains.notna().any().any():
-        ax.text(0.5, 0.5, "No complete model–CatBoost pairs",
-                transform=ax.transAxes, ha="center", fontsize=10)
-    ax.axvline(0, color="0.35", linewidth=1, linestyle="--", zorder=0)
-    ax.set_xlabel(f"{_pretty_metric(metric)} difference from CatBoost", fontsize=11)
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -.18), ncol=2, frameon=False)
+    else:
+        ax.text(.5, .5, "Awaiting complete pairs", ha="center", transform=ax.transAxes)
+    ax.axvline(0, color="0.35", ls="--", lw=1.2)
+    ax.set_xlabel(f"Difference in {_pretty_metric(metric)} (foundation model minus CatBoost)")
+    ax.set_title(f"{task.upper()} · Gains over CatBoost across datasets")
+    ax.margins(y=.09)
     ax.grid(axis="y", visible=False)
-    ax.plot([], [], "o", color=METHOD_CLASS_COLORS[FOUNDATION], markersize=4, label="Dataset")
-    ax.plot([], [], "D", color="black", markersize=4, label="Median across paired datasets")
-    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2,
-              fontsize=9, frameon=False)
     return _save(fig, out_dir, f"{task}_paired_foundation_gains_{metric.lower()}")
 
 

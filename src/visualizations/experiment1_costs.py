@@ -152,10 +152,12 @@ def _phase_means(panel):
     """
     work = panel.copy()
     if "used_hpo" in work:
-        work.loc[work["used_hpo"].eq(False), "hpo_time"] = work.loc[
-            work["used_hpo"].eq(False), "hpo_time"].fillna(0.0)
+        no_search = work["used_hpo"].eq(False) & work["hpo_time"].isna()
+        work.loc[no_search, "hpo_time"] = 0.0
     means = work.groupby("method")[list(PHASE_ORDER)].mean()
-    totals = means.fillna(0.0).sum(axis=1)
+    totals = means.sum(axis=1, min_count=3).where(
+        work[list(PHASE_ORDER)].notna().all(axis=1).groupby(work["method"]).all()
+    )
     return means.loc[totals.sort_values().index], totals
 
 
@@ -198,19 +200,22 @@ def cost_phase_bars(panel, task_name, out_dir):
     cpu = _cpu_methods(panel)
     hatches = ["//" if m in cpu else "" for m in methods]
     positions = np.arange(len(methods))[::-1]          # cheapest method on top
-    height = 0.26
+    height = .19
+    means = means.assign(total=totals)
 
-    fig, ax = plt.subplots(figsize=(10.0, max(3.6, 0.62 * len(methods) + 1.8)),
-                           layout="constrained")
+    fig, (ax, key) = plt.subplots(2, 1, figsize=(10, max(5, .78 * len(methods) + 2.8)),
+                                  height_ratios=(max(3, .78 * len(methods)), .8),
+                                  layout="constrained")
     positive = means.to_numpy(dtype=float)
     positive = positive[np.isfinite(positive) & (positive > 0)]
     floor = max(positive.min() / 3.0, 1e-4) if positive.size else 1e-3
-    for offset, phase in zip((height, 0.0, -height), PHASE_ORDER, strict=True):
+    for offset, phase in zip((1.5 * height, .5 * height, -.5 * height, -1.5 * height),
+                             (*PHASE_ORDER, "total"), strict=True):
         values = means[phase].to_numpy(dtype=float)
         drawn = np.where(np.isfinite(values) & (values > 0), values, floor)
         bars = ax.barh(positions + offset, drawn - floor, left=floor, height=height,
-                       color=PHASE_COLORS[phase], edgecolor="black", linewidth=0.6,
-                       label=PHASE_LABELS[phase], zorder=3)
+                       color=PHASE_COLORS.get(phase, "#29384a"), edgecolor="black", linewidth=0.6,
+                       label=PHASE_LABELS.get(phase, "Total"), zorder=3)
         for bar, hatch in zip(bars, hatches, strict=True):
             bar.set_hatch(hatch)
         for y, raw, shown in zip(positions + offset, values, drawn, strict=True):
@@ -222,12 +227,11 @@ def cost_phase_bars(panel, task_name, out_dir):
     ax.set_yticks(positions, [display_name(m) for m in methods])
     ax.set_xlabel("Mean seconds per evaluation fold (log scale)", fontweight="bold")
     fig.supxlabel(HARDWARE_NOTE, fontsize=9, color="0.35", fontweight="normal")
-    ax.set_title(f"{task_name}: computational cost by stage, cheapest first",
-                 fontweight="bold", pad=26)
+    ax.set_title(f"{task_name} · Time per fold by stage and in total")
     ax.grid(True, axis="x", which="both", alpha=0.25, zorder=0)
     ax.grid(False, axis="y")
-    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=3,
-              frameon=False, fontsize=11)
+    key.set_axis_off()
+    key.legend(*ax.get_legend_handles_labels(), loc="center", ncol=2, frameon=False, fontsize=11)
     ax.margins(x=0.18)
     return _save(fig, out_dir, stem)
 
@@ -240,20 +244,21 @@ def cost_composition_bars(panel, task_name, out_dir):
     means, totals = _phase_means(panel)
     # div() would re-sort the index; keep the cheapest-first order of the
     # companion stage figure so the two read as one pair.
-    shares = (means.fillna(0.0).div(totals.replace(0.0, np.nan), axis=0) * 100
+    shares = (means.div(totals.replace(0.0, np.nan), axis=0) * 100
               ).reindex(means.index)
     methods = list(shares.index)
     cpu = _cpu_methods(panel)
     positions = np.arange(len(methods))[::-1]
 
-    fig, ax = plt.subplots(figsize=(10.0, max(3.2, 0.42 * len(methods) + 2.0)),
-                           layout="constrained")
+    fig, (ax, key) = plt.subplots(2, 1, figsize=(10, max(4.5, .45 * len(methods) + 2.8)),
+                                  height_ratios=(max(2.5, .45 * len(methods)), .8),
+                                  layout="constrained")
     left = np.zeros(len(methods))
     for phase in PHASE_ORDER:
         values = shares[phase].to_numpy(dtype=float)
         bars = ax.barh(positions, values, left=left, height=0.62,
-                       color=PHASE_COLORS[phase], edgecolor="black", linewidth=0.6,
-                       label=PHASE_LABELS[phase], zorder=3)
+                       color=PHASE_COLORS.get(phase, "#29384a"), edgecolor="black", linewidth=0.6,
+                       label=PHASE_LABELS.get(phase, "Total"), zorder=3)
         for bar, method in zip(bars, methods, strict=True):
             bar.set_hatch("//" if method in cpu else "")
         for y, value, start in zip(positions, values, left, strict=True):
@@ -271,7 +276,7 @@ def cost_composition_bars(panel, task_name, out_dir):
     ax.set_title(f"{task_name}: where the compute budget goes "
                  "(total per fold at the right)", fontweight="bold", pad=26)
     ax.grid(False)
-    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=3,
-              frameon=False, fontsize=11)
+    key.set_axis_off()
+    key.legend(*ax.get_legend_handles_labels(), loc="center", ncol=2, frameon=False, fontsize=11)
     ax.margins(x=0.14)
     return _save(fig, out_dir, stem)
