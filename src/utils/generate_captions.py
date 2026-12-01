@@ -441,7 +441,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         "identical nested contexts. The third series adds 96 labels to the TabPFNv2 context. "
         "The right panel gives paired differences relative to the ordinary TabPFNv2 context.")))
     R.append((r"^pd_hmeq_audit$", lambda g: ((S_HEAD, 8, 1),
-        "HMEQ held-out AUC for archived predictions and diagnostic refits. Circles show individual "
+        "HMEQ held-out AUC for the selected Experiment 1 predictions and available diagnostic refits. Circles show individual "
         "folds and diamonds show means. The missingness and shuffled-label controls use the same test folds.")))
     R.append((
         r"^(pd|lgd)_paired_foundation_gains_(auc|r2)$",

@@ -52,7 +52,7 @@ def test_calibration_bias_table_pools_out_of_fold_probabilities(tmp_path):
 
 
 def test_selected_calibration_summary_has_two_panels_and_requested_order(monkeypatch):
-    methods = ["tabpfn_v3", "tabicl_v2", "catboost", "LogReg"]
+    methods = ["tabpfn_v3_5", "tabicl_v2", "catboost", "LogReg"]
     table = pd.DataFrame({
         "dataset": ["d1", "d2"] * 4,
         "method": [method for method in methods for _ in range(2)],
@@ -78,7 +78,7 @@ def test_selected_calibration_summary_has_two_panels_and_requested_order(monkeyp
     # already carry it, and the exact numbers are printed by
     # calibration_summary_text into All_Results.md).
     assert captured["axes"] == 2
-    assert captured["labels"] == ["TabPFN-3", "TabICLv2", "CatBoost", "log. reg"]
+    assert captured["labels"] == ["TabPFN-3.5", "TabICLv2", "CatBoost", "log. reg"]
 
 
 def test_calibration_decile_curve_bins_by_rank_and_averages(tmp_path, monkeypatch):
@@ -130,7 +130,7 @@ def test_imbalance_trend_uses_processed_minority_proportion(monkeypatch):
     monkeypatch.setattr(ep, "_save", fake_save)
     df = pd.DataFrame({
         "dataset": ["d1", "d1", "d2", "d2"],
-        "method": ["tabpfn_v3", "catboost", "tabpfn_v3", "catboost"],
+        "method": ["tabpfn_v3_5", "catboost", "tabpfn_v3_5", "catboost"],
         "metric.AUC": [0.80, 0.75, 0.76, 0.77],
     })
 
@@ -138,7 +138,7 @@ def test_imbalance_trend_uses_processed_minority_proportion(monkeypatch):
         df, metric="AUC", task_name="PD"
     )
 
-    assert captured["stem"] == "pd_tabpfn_v3_vs_catboost_imbalancetrend_auc"
+    assert captured["stem"] == "pd_tabpfn_v3_5_vs_catboost_imbalancetrend_auc"
     assert captured["x"] == pytest.approx([5.0, 20.0])
 
 

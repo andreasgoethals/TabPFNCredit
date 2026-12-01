@@ -163,6 +163,7 @@ SWEEP_METHOD_COLORS = {
     "LogReg":           "#1f77b4",   # tab10 blue
     "LinearRegression": "#1f77b4",   # tab10 blue
     "tabicl_v2":        "#ff7f0e",   # tab10 orange
+    "tabpfn_v3_5":      "#00876c",
     "tabpfn_v3":        "#2ca02c",   # tab10 green
     "xgboost":          "#d62728",   # tab10 red
     "catboost":         "#9467bd",   # tab10 purple
@@ -1037,7 +1038,7 @@ def selected_method_calibration_summary(
         return None
     if methods is None:
         baseline = "LogReg" if task == "pd" else "LinearRegression"
-        methods = ("tabpfn_v3", "tabicl_v2", "catboost", baseline)
+        methods = ("tabpfn_v3_5", "tabicl_v2", "catboost", baseline)
     present = [method for method in methods if method in set(calibration_df["method"])]
     work = calibration_df[calibration_df["method"].isin(present)].copy()
     if work.empty:
@@ -1183,7 +1184,7 @@ def calibration_decile_curve(
     task = task.lower()
     if methods is None:
         baseline = "LogReg" if task == "pd" else "LinearRegression"
-        methods = ("tabpfn_v3", "tabicl_v2", "catboost", baseline)
+        methods = ("tabpfn_v3_5", "tabicl_v2", "catboost", baseline)
     datasets = _ds_sorted(df["dataset"].astype(str).unique())   # paper order
     present = [m for m in methods if m in set(df["method"].astype(str))]
 
@@ -1440,7 +1441,7 @@ def per_dataset_calibration_grid(
     panel_size = panel_size or _PER_DATASET_PANEL_SIZE
     if methods is None:
         baseline = "LogReg" if task == "pd" else "LinearRegression"
-        methods = ("tabpfn_v3", "tabicl_v2", "catboost", baseline)
+        methods = ("tabpfn_v3_5", "tabicl_v2", "catboost", baseline)
     available = set(df["method"].astype(str))
     present = [m for m in methods if m in available]
     if not present:
@@ -1578,7 +1579,7 @@ def per_dataset_prediction_density(
                             _PER_DATASET_PANEL_SIZE[1]))
     if methods is None:
         baseline = "LogReg" if task == "pd" else "LinearRegression"
-        methods = ("tabpfn_v3", "tabicl_v2", "catboost", baseline)
+        methods = ("tabpfn_v3_5", "tabicl_v2", "catboost", baseline)
     available = set(df["method"].astype(str))
     present = [m for m in methods if m in available]
     if not present:
@@ -2802,7 +2803,7 @@ def runtime_performance_scatter(
 
 
 # ---------------------------------------------------------------------------
-#  Foundation-model vs baseline head-to-head (e.g. TabPFN v3 vs CatBoost)
+#  Foundation-model vs baseline head-to-head (e.g. TabPFN-3.5 vs CatBoost)
 # ---------------------------------------------------------------------------
 
 def _declutter_labels(ax, xy, texts, *, fontsize: int = NOTE_FS, color: str = "0.30") -> None:
@@ -2910,7 +2911,7 @@ def foundation_vs_baseline_size_trend(
     *,
     metric: str,
     task: str,
-    fnd_method: str = "tabpfn_v3",
+    fnd_method: str = "tabpfn_v3_5",
     base_method: str = "catboost",
     relative: bool = True,
     higher_is_better: bool = True,
@@ -2984,7 +2985,7 @@ def foundation_vs_baseline_imbalance_trend(
     df: pd.DataFrame,
     *,
     metric: str,
-    fnd_method: str = "tabpfn_v3",
+    fnd_method: str = "tabpfn_v3_5",
     base_method: str = "catboost",
     relative: bool = True,
     higher_is_better: bool = True,
@@ -3133,7 +3134,7 @@ def foundation_vs_baseline_scatter(
     df: pd.DataFrame,
     *,
     metric: str,
-    fnd_method: str = "tabpfn_v3",
+    fnd_method: str = "tabpfn_v3_5",
     base_method: str = "catboost",
     higher_is_better: bool = True,
     task_name: str = "PD",
@@ -3282,7 +3283,7 @@ def head_to_head_text(
     df: pd.DataFrame,
     metric: str,
     *,
-    fnd_method: str = "tabpfn_v3",
+    fnd_method: str = "tabpfn_v3_5",
     base_methods: Sequence[str] = ("catboost",),
     higher_is_better: bool = True,
     task_name: str = "PD",
@@ -3409,7 +3410,7 @@ def calibration_summary_text(
         task_l = task.lower()
         if methods is None:
             baseline = "LogReg" if task_l == "pd" else "LinearRegression"
-            methods = ("tabpfn_v3", "tabicl_v2", "catboost", baseline)
+            methods = ("tabpfn_v3_5", "tabicl_v2", "catboost", baseline)
         available = set(df["method"].astype(str))
         present = [m for m in methods if m in available]
         datasets = _ds_sorted(df["dataset"].astype(str).unique())

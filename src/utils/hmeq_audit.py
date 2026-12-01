@@ -48,7 +48,7 @@ def audit_hmeq(results_root):
         label = "observed" if present else "missing"
         quality[label + "_debtinc_rows"] = len(group)
         quality[label + "_debtinc_default_rate"] = group.BAD.mean()
-    archive = experiment_results_dir(Path(results_root), "experiment1") / "pd" / DATASET
+    result_dir = experiment_results_dir(Path(results_root), "experiment1") / "pd" / DATASET
     partial_hashes = [
         pd.util.hash_pandas_object(x.drop(columns=key), index=False).to_numpy() for key in x
     ]
@@ -79,14 +79,17 @@ def audit_hmeq(results_root):
             def record(model, values, fold=fold, te=te):
                 scores.append({"fold": fold, "model": model, "auc": roc_auc_score(y[te], values)})
 
-            for method in ("tabpfn_v3", "LogReg", "catboost"):
-                with np.load(archive / f"{method}__HPO.npz") as arr:
+            for method in ("tabpfn_v3_5", "LogReg", "catboost"):
+                predictions = result_dir / f"{method}__HPO.npz"
+                if not predictions.is_file():
+                    continue
+                with np.load(predictions) as arr:
                     prefix = f"fold_{fold}_"
                     if not np.array_equal(arr[prefix + "y_true"].ravel(), y[te]):
                         raise ValueError(f"HMEQ held-out target mismatch for {method}, fold {fold}")
                     p = arr[prefix + "y_prob"].reshape(len(te), -1)[:, -1]
                     record(method, p)
-                    if method == "tabpfn_v3":
+                    if method == "tabpfn_v3_5":
                         for label, subset in (
                             ("DEBTINC present", ~np.isnan(n[te, debt_idx])),
                             ("DEBTINC missing", np.isnan(n[te, debt_idx])),
@@ -95,7 +98,7 @@ def audit_hmeq(results_root):
                             scores.append(
                                 {
                                     "fold": fold,
-                                    "model": f"TabPFN-3: {label}",
+                                    "model": f"TabPFN-3.5: {label}",
                                     "auc": roc_auc_score(y[te][subset], p[subset]),
                                 }
                             )
@@ -164,9 +167,10 @@ def portfolio_sensitivity(per_fold):
     ).sort_values("all_portfolios")
 
 
-def run_tabpfn_ablation(output, checkpoint, device="cuda"):
+def run_tabpfn_ablation(output, checkpoint=None, device="cuda"):
     """Refit on the original five folds with or without debt-to-income."""
     import os
+    from importlib.metadata import version
     from tempfile import TemporaryDirectory
 
     import TALENT
@@ -175,13 +179,20 @@ def run_tabpfn_ablation(output, checkpoint, device="cuda"):
 
     from src.utils.vehicle_context import digest
 
+    method = "tabpfn_v3_5"
+    if checkpoint is not None:
+        if checkpoint.name != "tabpfn-v3-classifier-v3_default.ckpt":
+            raise ValueError("Use the version-pinned backend for 3.5 or the original v3 checkpoint for a historical refit.")
+        method = "tabpfn_v3"
     if device == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("A CUDA-enabled PyTorch installation is required.")
     data = find_processed_dir("pd", DATASET)
     names = json.loads((data / "info.json").read_text())["numerical_cols"]
     output.mkdir(parents=True, exist_ok=True)
     protocol = {
-        "checkpoint": digest(checkpoint),
+        "method": method,
+        "checkpoint": digest(checkpoint) if checkpoint else None,
+        "tabpfn": version("tabpfn"),
         "torch": str(torch.__version__),
         "device": torch.cuda.get_device_name() if device == "cuda" else "CPU",
         "implementation": digest(Path(__file__)),
@@ -212,12 +223,12 @@ def run_tabpfn_ablation(output, checkpoint, device="cuda"):
             train = tuple({k: v[k] for k in ("train", "val")} for v in parts)
             test = tuple({"test": v["test"]} for v in parts)
             with TemporaryDirectory() as path:
-                args = TALENT.build_args("tabpfn_v3", save_path=path, device=device, seed_num=1)
-                args.config.setdefault("general", {}).update(
-                    model_path=str(checkpoint.resolve()), n_estimators=4
-                )
+                args = TALENT.build_args(method, save_path=path, device=device, seed_num=1)
+                args.config.setdefault("general", {})["n_estimators"] = 4
+                if checkpoint is not None:
+                    args.config["general"]["model_path"] = str(checkpoint.resolve())
                 r = TALENT.run(
-                    "tabpfn_v3",
+                    method,
                     train,
                     test,
                     dict(info, n_num_features=cols["train"].shape[1]),
@@ -250,13 +261,11 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--output", type=Path, default=PROJECT_ROOT / "output/experiment1/diagnostics/hmeq"
+        "--output", type=Path, help="Override the model-specific diagnostics directory."
     )
-    parser.add_argument(
-        "--checkpoint",
-        type=Path,
-        default=PROJECT_ROOT / "checkpoints/tabpfn/tabpfn-v3-classifier-v3_default.ckpt",
-    )
+    parser.add_argument("--checkpoint", type=Path, help="Original TabPFN v3 checkpoint for a historical refit.")
     parser.add_argument("--device", choices=["cuda", "cpu"], default="cuda")
     args = parser.parse_args()
-    run_tabpfn_ablation(args.output, args.checkpoint, args.device)
+    method = "tabpfn_v3" if args.checkpoint else "tabpfn_v3_5"
+    output = args.output or PROJECT_ROOT / "output/experiment1/diagnostics/hmeq" / method
+    run_tabpfn_ablation(output, args.checkpoint, args.device)

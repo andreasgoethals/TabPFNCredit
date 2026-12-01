@@ -1,5 +1,6 @@
 """Plots for the paired Vehicle Loan and HMEQ checks in the PD notebook."""
 
+import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -70,12 +71,17 @@ def plot_vehicle(frame, out_dir):
 
 
 def add_hmeq_ablation(frame, folder):
+    protocol = folder / "protocol.json"
+    if not protocol.is_file():
+        return frame
+    if json.loads(protocol.read_bytes()).get("method") != "tabpfn_v3_5":
+        raise ValueError("The HMEQ refits must use TabPFN-3.5.")
     rows = []
     for fold in range(1, 6):
         target = None
         for variant, name in (
-            ("all", "TabPFN-3 refit: all features"),
-            ("without_debtinc", "TabPFN-3 refit: without DEBTINC"),
+            ("all", "TabPFN-3.5 refit: all features"),
+            ("without_debtinc", "TabPFN-3.5 refit: without DEBTINC"),
         ):
             path = folder / f"{fold}-{variant}.npz"
             if not path.is_file():
@@ -92,7 +98,7 @@ def add_hmeq_ablation(frame, folder):
 def plot_hmeq(scores, out_dir):
     fig, ax = plt.subplots(figsize=(8, 4.8), layout="constrained")
     names = {
-        "tabpfn_v3": "TabPFN-3 (archived)",
+        "tabpfn_v3_5": "TabPFN-3.5",
         "LogReg": "Logistic regression",
         "catboost": "CatBoost",
     }
