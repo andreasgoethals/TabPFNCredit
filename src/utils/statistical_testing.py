@@ -309,6 +309,15 @@ def bayesian_signed_rank_test(
     give the fraction of posterior draws in which that region has the
     largest mass.
     """
+    summary, _ = bayesian_signed_rank_posterior(a, b, rope=rope, s=s, n_samples=n_samples, seed=seed)
+    return summary
+
+
+def bayesian_signed_rank_posterior(
+    a: Sequence[float], b: Sequence[float], *, rope: float = 0.01,
+    s: float = 0.5, n_samples: int = 50_000, seed: int = 0,
+) -> tuple[Dict[str, float], np.ndarray]:
+    """Return the usual summary and its draws (first method higher, ROPE, second higher)."""
     z = _rope_differences(a, b, rope, s, n_samples)
     n = z.size
     z_aug = np.concatenate(([0.0], z))                  # DP pseudo-observation at 0
@@ -323,7 +332,7 @@ def bayesian_signed_rank_test(
     pl = np.einsum("si,ij,sj->s", ws, left, ws)
     pr = np.einsum("si,ij,sj->s", ws, right, ws)
     prope = 1.0 - pl - pr
-    return {
+    summary = {
         "rope": rope,
         "P_left": float(pl.mean()),
         "P_rope": float(prope.mean()),
@@ -332,6 +341,7 @@ def bayesian_signed_rank_test(
         "P_rope_is_max": float(np.mean((prope > pl) & (prope > pr))),
         "P_right_is_max": float(np.mean((pr > pl) & (pr > prope))),
     }
+    return summary, np.column_stack((pr, prope, pl))
 
 
 def format_apv_table(tab: pd.DataFrame, decimals: int = 4) -> pd.DataFrame:
@@ -617,8 +627,8 @@ def pama_fold_level(
 
     ``per_fold_df`` is the per-fold summary CSV (columns ``dataset``,
     ``method``, ``fold_id``, ``metric.<metric>``). Only (dataset, fold) cells
-    where EVERY method has a value are counted, so no method is advantaged by
-    missing competitors. Ties at the top credit each tied method. When given,
+    with scores for every method in the rank-test roster are counted. The
+    default roster includes methods observed on every dataset. Ties at the top credit each tied method. When given,
     ``panel`` specifies the dataset index and method columns for the comparison.
 
     Returns a DataFrame with ``wins``, ``n_folds`` and ``PAMA_%`` per method.
@@ -636,7 +646,12 @@ def _fold_winners(per_fold_df, metric, higher_is_better, panel=None) -> pd.DataF
                                       & per_fold_df["method"].isin(panel.columns)]
     piv = per_fold_df.pivot_table(index=["dataset", fold_key], columns="method",
                                   values=col, aggfunc="mean")
-    if panel is not None:
+    if panel is None:
+        # Match the rank-test roster before matching folds. An unfinished method on
+        # one dataset must not shrink the test panel for every other method.
+        complete = piv.notna().groupby(level="dataset").any().all(axis=0)
+        piv = piv.loc[:, complete]
+    else:
         piv = piv.reindex(columns=panel.columns)
     piv = piv.dropna(axis=0, how="any")  # complete fold observations only
     best = piv.max(axis=1) if higher_is_better else piv.min(axis=1)
@@ -652,6 +667,17 @@ def _pama_table(winners: pd.DataFrame) -> pd.DataFrame:
         "n_folds": len(winners),
         "PAMA_%": 100.0 * wins / len(winners),
     }).sort_values("PAMA_%", ascending=False)
+
+
+def fold_win_summary(table: pd.DataFrame) -> str:
+    """Describe the observed leaders on the same roster used to rank the methods."""
+    if table.empty:
+        return "No matched folds are available for this comparison."
+    wins = int(table["wins"].max())
+    folds = int(table["n_folds"].iloc[0])
+    leaders = " and ".join(_display_name(m) for m in table.index[table["wins"].eq(wins)])
+    return (f"{leaders} ranked first on {wins} of {folds} matched folds "
+            f"({100 * wins / folds:.1f}%) in the {len(table)}-method comparison.")
 
 
 # ============================================================================
@@ -854,7 +880,7 @@ def plot_significance_matrix(
 ):
     """Plot all adjusted mean-rank p-values in the requested method order."""
     methods = list(order) if order is not None else list(methods)
-    geo = _matrix_geometry(len(methods), n_chars=6, cbar=False,
+    geo = _matrix_geometry(len(methods), n_chars=7, cbar=True,
                            label_chars=_longest_label(methods))
     fig, ax = plt.subplots(figsize=geo["figsize"])
     _adjusted_p_heatmap(ax, apv_table, methods, procedure, alpha,
@@ -867,7 +893,7 @@ def plot_significance_matrix(
 def _adjusted_p_heatmap(ax, apv_table, methods, procedure, alpha, title,
                         title_fs, annot_fs, *, square):
     import seaborn as sns
-    from matplotlib.colors import ListedColormap
+    from matplotlib.colors import TwoSlopeNorm
 
     p = pd.DataFrame(np.nan, index=methods, columns=methods)
     for row in apv_table.itertuples():
@@ -875,15 +901,21 @@ def _adjusted_p_heatmap(ax, apv_table, methods, procedure, alpha, title,
             value = getattr(row, procedure)
             p.loc[row.method_1, row.method_2] = value
             p.loc[row.method_2, row.method_1] = value
-    labels = p.map(lambda v: "" if pd.isna(v) else ("<0.001" if v < .001 else f"{v:.3f}"))
-    significant = p.le(alpha).astype(float).where(p.notna())
-    sns.heatmap(significant, annot=labels if annot_fs else False, fmt="", vmin=0, vmax=1,
-                cmap=ListedColormap(["#edf1f3", "#17677c"]), linewidths=.4, linecolor="white",
-                square=square, xticklabels=True, yticklabels=True, cbar=False,
+    def format_p(value):
+        if pd.isna(value):
+            return ""
+        number = "<0.001" if value < .001 else f"{value:.3f}"
+        return number + ("*" if value <= alpha else "")
+
+    ax.set_facecolor("#e6e6e6")
+    sns.heatmap(p, annot=p.map(format_p) if annot_fs else False, fmt="", cmap="RdYlGn_r",
+                norm=TwoSlopeNorm(vmin=0, vcenter=alpha, vmax=1), linewidths=.5, linecolor="white",
+                square=square, xticklabels=True, yticklabels=True,
+                cbar_kws={"label": "Adjusted p-value", "ticks": [0, alpha, .5, 1], **MATRIX_CBAR_KW},
                 annot_kws={"fontsize": annot_fs}, ax=ax)
     procedure_label = procedure.replace("_", "–").title()
     ax.set_title(title or f"{procedure_label}-adjusted mean-rank p-values\n"
-                 f"Dark cells have adjusted p ≤ {alpha:g}",
+                 f"An asterisk marks adjusted p ≤ {alpha:g}",
                  fontsize=title_fs, fontweight="bold", pad=10)
 
 
@@ -991,7 +1023,7 @@ def plot_pama_bars(
     thresh = f", ≥{min_wins} wins" if min_wins > 1 else ""
     ax.set_xlabel(f"Matched folds with the best {nm} (%)",
                   fontsize=LABEL_FS, fontweight="bold")
-    ax.set_title(f"Fold-level win share for {nm} ({n_datasets} datasets, {n_folds} folds{thresh})",
+    ax.set_title(f"Fold-level win share for {nm} ({len(full)} methods, {n_datasets} datasets, {n_folds} folds{thresh})",
                  fontweight="bold", fontsize=TITLE_FS)
     ax.set_xlim(0, 100)
     for y, (v, w) in enumerate(zip(t["PAMA_%"][::-1], t["wins"][::-1])):
@@ -1223,8 +1255,7 @@ def statistical_report(
         pama = pama_fold_level(per_fold_df, metric, higher_is_better=higher_is_better, panel=matrix)
         out.append("\n[1] Fold-level win share for the rank-test roster "
                    "(% of matched folds where the method ranks first, including ties):")
-        if pama.empty:
-            out.append("      No shared folds available.")
+        out.append("      " + fold_win_summary(pama))
         for m, r in pama.head(15).iterrows():
             out.append(f"      {m:20s} {r['PAMA_%']:5.1f}%   ({int(r['wins'])}/{int(r['n_folds'])})")
     except Exception as exc:  # noqa: BLE001
@@ -1345,7 +1376,7 @@ __all__ = [
     "wilcoxon_holm_pairwise", "ttest_holm_pairwise", "significant_pairs_text",
     "statistical_report",
     "win_loss_tie", "wlt_summary",
-    "percent_of_max", "pama_fold_level",
+    "percent_of_max", "pama_fold_level", "fold_win_summary", "bayesian_signed_rank_posterior",
     "plot_cd_diagram", "plot_significance_matrix",
     "plot_win_loss_matrix", "plot_pama_bars",
     "plot_percent_of_max_bars", "plot_wilcoxon_wl_matrix",

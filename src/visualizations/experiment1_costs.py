@@ -188,6 +188,7 @@ def _fmt_seconds(value):
 def cost_phase_bars(panel, task_name, out_dir):
     """Paired panels on a common scale, with totals formed within each fold."""
     from matplotlib.patches import Patch
+    from matplotlib.ticker import FuncFormatter, LogLocator
     from src.visualizations.experiment_plots import _color_foundation_ticks
 
     stem = f"{task_name.lower()}_cost_by_phase"
@@ -207,6 +208,11 @@ def cost_phase_bars(panel, task_name, out_dir):
     for ax, summary, title in zip(axes, (means, medians), ("Mean fold time", "Median fold time")):
         ax.set_xscale("log")
         ax.set_xlim(floor, ceiling)
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:,g}"))
+        ax.xaxis.set_minor_locator(LogLocator(base=10, subs=(2, 5)))
+        ax.set_axisbelow(True)
+        ax.grid(axis="x", which="major", color="#aebbc4", lw=.65)
+        ax.grid(axis="x", which="minor", color="#dce2e6", lw=.4)
         for phase, offset in zip((*PHASE_ORDER, "total"), (.29, .095, -.095, -.29)):
             raw = summary[phase].to_numpy(dtype=float)
             end = np.where(np.isfinite(raw) & (raw > 0), raw, floor)
@@ -230,7 +236,13 @@ def cost_phase_bars(panel, task_name, out_dir):
         ax.set_xlabel("Seconds per fold (log scale)", fontsize=10)
     handles = [Patch(color=PHASE_COLORS[p], label=PHASE_LABELS.get(p, "Total"))
                for p in (*PHASE_ORDER, "total")]
-    fig.legend(handles=handles, loc="outside lower center", ncol=4, frameon=False, fontsize=9)
+    if cpu:
+        baseline_names = " and ".join(display_name(m) for m in methods if m in cpu)
+        handles.append(Patch(facecolor="white", edgecolor="#404850", hatch="///",
+                             label=f"CPU ({baseline_names})"))
+    if set(methods) - cpu:
+        handles.append(Patch(facecolor="#a2acb3", edgecolor="white", label="GPU (solid fill)"))
+    fig.legend(handles=handles, loc="outside lower center", ncol=3, frameon=False, fontsize=9)
     return _save(fig, out_dir, stem)
 
 

@@ -30,24 +30,6 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 \label{fig:data-exploration-pd-target-balance}
 ```
 
-**`corr_gmsc.pdf`**
-```latex
-\caption{Pairwise Pearson correlations among the numerical features of GMSC. Each feature pair is shown once in the lower triangle. Undefined correlations are blank.}
-\label{fig:data-exploration-corr-gmsc}
-```
-
-**`corr_proplgd1.pdf`**
-```latex
-\caption{Pairwise Pearson correlations among the numerical features of PropLGD1. Each feature pair is shown once in the lower triangle. Undefined correlations are blank.}
-\label{fig:data-exploration-corr-proplgd1}
-```
-
-**`pca_gmsc.pdf`**
-```latex
-\caption{First two principal components of the standardized numerical features of GMSC. Each point is one of up to 5,000 observations, colored by its observed outcome.}
-\label{fig:data-exploration-pca-gmsc}
-```
-
 **`processed_dataset_overview_slide.pdf`**
 ```latex
 \caption{Dataset size, number of processed features and percentage of defaults across the credit benchmark. Colors distinguish probability-of-default and loss-given-default datasets. Each row follows the same dataset across all three panels. Default prevalence applies only to classification.}
@@ -100,22 +82,22 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 \label{fig:experiment1-pd-pd-bar-mean-auc}
 ```
 
-**`pd_rank_matrix_auc.pdf`**
+**`pd_heatmap_normalized_auc.pdf`**
 ```latex
-\caption{Within-dataset method ranks by \(\mathrm{AUC}\) for probability of default (PD). Lower ranks are better; columns follow average rank across datasets. Foundation models are highlighted in red. Each method uses its available datasets; coverage can differ between methods.}
-\label{fig:experiment1-pd-pd-rank-matrix-auc}
+\caption{Normalized \(\mathrm{AUC}\) on probability of default (PD) datasets. TabArena's dataset score rescales five-fold means relative to the best and median method on each dataset. One denotes a dataset best. Values below the median normally score zero, with the denominator floored at 0.00001. Each cell shows one method on one dataset. Grey cells lack five observed folds. Each method uses its available datasets; coverage can differ between methods.}
+\label{fig:experiment1-pd-pd-heatmap-normalized-auc}
+```
+
+**`pd_bar_mean_normalized_auc.pdf`**
+```latex
+\caption{Normalized \(\mathrm{AUC}\) on probability of default (PD) datasets. TabArena's dataset score rescales five-fold means relative to the best and median method on each dataset. One denotes a dataset best. Values below the median normally score zero, with the denominator floored at 0.00001. Bars show the mean across a method's observed datasets. Whiskers span the 25th and 75th percentiles of its dataset scores. Fill indicates model family. Each method uses its available datasets; coverage can differ between methods.}
+\label{fig:experiment1-pd-pd-bar-mean-normalized-auc}
 ```
 
 **`pd_ranking_auc.pdf`**
 ```latex
-\caption{Mean rank of each method across probability of default (PD) datasets, based on \(\mathrm{AUC}\). Lower ranks are better. The open circle shows the mean and the filled diamond the median. Lines span the middle 50\% of ranks and collapse to a point when both quartiles agree. The number beside each method gives its observed dataset count. Foundation models are highlighted in red. Each method uses its available datasets; coverage can differ between methods.}
+\caption{Mean rank of each method across probability of default (PD) datasets, based on \(\mathrm{AUC}\). Lower ranks are better. Bar height gives the mean of the available within-dataset ranks, with tied methods sharing the average position. Fill identifies model family. Foundation models are highlighted in red. Each method uses its available datasets; coverage can differ between methods.}
 \label{fig:experiment1-pd-pd-ranking-auc}
-```
-
-**`pd_normalized_auc.pdf`**
-```latex
-\caption{Normalized \(\mathrm{AUC}\) across probability of default (PD) datasets. TabArena's dataset normalization uses five-fold means and anchors the scale at the median method (0) and best method (1), clipping worse scores at zero. The score denominator has a floor of 0.00001. The open circle is the mean across datasets, the diamond the median and the line the interquartile range. The right-hand count gives eligible datasets for each method. Each method uses its available datasets; coverage can differ between methods.}
-\label{fig:experiment1-pd-pd-normalized-auc}
 ```
 
 **`pd_bar_mean_brier.pdf`**
@@ -150,14 +132,8 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 
 **`pd_cost_quality_auc.pdf`**
 ```latex
-\caption{Measured compute and \(\mathrm{AUC}\) on probability of default (PD) datasets shared by all timed methods. Left and right panels summarize the mean and median respectively. The horizontal axis summarizes fold-level sums of search, fit or setup, and test prediction. The vertical axis summarizes per-dataset scores. The dashed frontier identifies the best score attainable at each observed time budget. Numbers refer to the key. Red marks foundation models on H100 and blue marks CPU baselines.}
+\caption{Measured compute and \(\mathrm{AUC}\) on probability of default (PD) datasets shared by all timed methods. Top and bottom panels summarize the mean and median respectively. The horizontal axis summarizes fold-level sums of search, fit or setup, and test prediction. The vertical axis summarizes per-dataset scores. The dashed frontier identifies the best score attainable at each observed time budget. Each point carries its method name. Red stars denote foundation models on H100 and blue circles denote CPU baselines. Rings mark all efficient choices, including ties at identical costs and scores.}
 \label{fig:experiment1-pd-pd-cost-quality-auc}
-```
-
-**`pd_cost_quality_normalized_auc.pdf`**
-```latex
-\caption{Measured compute and normalized \(\mathrm{AUC}\) on probability of default (PD) datasets shared by all timed methods. Left and right panels summarize the mean and median respectively. The horizontal axis summarizes fold-level sums of search, fit or setup, and test prediction. The vertical axis summarizes per-dataset scores. Normalization uses all methods with five folds on each dataset. The dashed frontier identifies the best score attainable at each observed time budget. Numbers refer to the key. Red marks foundation models on H100 and blue marks CPU baselines.}
-\label{fig:experiment1-pd-pd-cost-quality-normalized-auc}
 ```
 
 **`pd_tabpfn_v3_5_vs_catboost_sizetrend_auc.pdf`**
@@ -208,12 +184,6 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 \label{fig:experiment1-pd-pd-selected-calibration-summary}
 ```
 
-**`pd_calibration_deciles.pdf`**
-```latex
-\caption{Within every dataset the pooled out-of-fold predictions are ranked into ten equal-count bins; each curve traces one method's mean predicted against mean observed default rate per bin, averaged across datasets with equal weight. The dashed diagonal marks perfect calibration: above it the method underpredicts, below it overpredicts.}
-\label{fig:experiment1-pd-pd-calibration-deciles}
-```
-
 **`pd_per_dataset_prediction_density_p1.pdf`**
 ```latex
 \caption{Prediction density per dataset (rows) and compared method (columns), page 1 of 4. Each panel holds the two class-conditional kernel densities of the predicted default probability, rising from the actual outcome rows 0 (no default) and 1 (default): their separation is discrimination, their placement relative to the base rate is calibration. Unlike the binned grid, this view keeps the full prediction distribution rather than bin averages.}
@@ -248,7 +218,7 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 
 **`pd_stat_effects.pdf`**
 ```latex
-\caption{Signed score differences from the named reference. Each point compares the two methods on one dataset. Diamonds mark median differences. Positive values favour the method on the vertical axis. The outcome is AUC for default prediction. Each method is compared on its available matched datasets.}
+\caption{Signed score differences from the named reference. Each coloured point compares the two methods on one dataset. Colour identifies the family in the legend. Diamonds mark median differences. Positive values favour the method on the vertical axis. The outcome is AUC for default prediction. Each method is compared on its available matched datasets.}
 \label{fig:experiment1-pd-stats-pd-stat-effects}
 ```
 
@@ -290,13 +260,13 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 
 **`pd_significance.pdf`**
 ```latex
-\caption{Pairwise comparison of method ranks by \(\mathrm{AUC}\) across probability of default (PD) datasets. Cells show Shaffer-adjusted \(p\)-values. Shaded cells mark differences at the 5 percent level. Values below 0.001 are displayed as such. Foundation models are highlighted in red. The comparison includes learners with scores on all datasets.}
+\caption{Pairwise comparison of method ranks by \(\mathrm{AUC}\) across probability of default (PD) datasets. Cells show Shaffer-adjusted \(p\)-values. The colour scale runs from green for small values through yellow at 0.05 to red for large values. Asterisks mark adjusted values at or below 0.05. Values below 0.001 are displayed as such. Foundation models are highlighted in red. The comparison includes learners with scores on all datasets.}
 \label{fig:experiment1-pd-stats-pd-significance}
 ```
 
 **`pd_stat_probability.pdf`**
 ```latex
-\caption{Bayesian signed-rank comparison of paired dataset scores. Segments show posterior mean signed-rank mass below, inside and above the ±0.01 equivalence region for Walsh averages of paired differences (pairwise averages of dataset effects). Each comparison sums to 100\%. The outcome is AUC for default prediction. The comparison includes learners with scores on all datasets.}
+\caption{Bayesian signed-rank comparison of paired dataset scores. Each triangle represents one method pair. The lower corners favour the named methods and the upper corner denotes practical equivalence within 0.01 score units. Colour shows posterior draws per bin on a logarithmic scale. The diamond and corner percentages summarize the mean signed-rank mass of pair-averaged dataset differences. Dashed boundaries separate regions with different largest shares. The outcome is AUC for default prediction. The comparison includes learners with scores on all datasets.}
 \label{fig:experiment1-pd-stats-pd-stat-probability}
 ```
 
@@ -310,7 +280,7 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 
 **`pd_stat_effects.pdf`**
 ```latex
-\caption{Signed score differences from the named reference. Each point compares the two methods on one dataset. Diamonds mark median differences. Positive values favour the method on the vertical axis. The outcome is AUC for default prediction. Champion-level comparison: one representative per model family.}
+\caption{Signed score differences from the named reference. Each coloured point compares the two methods on one dataset. Colour identifies the family in the legend. Diamonds mark median differences. Positive values favour the method on the vertical axis. The outcome is AUC for default prediction. Champion-level comparison: one representative per model family.}
 \label{fig:experiment1-pd-family-pd-stat-effects}
 ```
 
@@ -346,7 +316,7 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 
 **`pd_significance.pdf`**
 ```latex
-\caption{Pairwise comparison of method ranks by \(\mathrm{AUC}\) across probability of default (PD) datasets. Cells show Shaffer-adjusted \(p\)-values. Shaded cells mark differences at the 5 percent level. Values below 0.001 are displayed as such. Foundation models are highlighted in red. Champion-level comparison: one representative per model family.}
+\caption{Pairwise comparison of method ranks by \(\mathrm{AUC}\) across probability of default (PD) datasets. Cells show Shaffer-adjusted \(p\)-values. The colour scale runs from green for small values through yellow at 0.05 to red for large values. Asterisks mark adjusted values at or below 0.05. Values below 0.001 are displayed as such. Foundation models are highlighted in red. Champion-level comparison: one representative per model family.}
 \label{fig:experiment1-pd-family-pd-significance}
 ```
 
@@ -358,7 +328,7 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 
 **`pd_stat_probability.pdf`**
 ```latex
-\caption{Bayesian signed-rank comparison of paired dataset scores. Segments show posterior mean signed-rank mass below, inside and above the ±0.01 equivalence region for Walsh averages of paired differences (pairwise averages of dataset effects). Each comparison sums to 100\%. The outcome is AUC for default prediction. Champion-level comparison: one representative per model family.}
+\caption{Bayesian signed-rank comparison of paired dataset scores. Each triangle represents one method pair. The lower corners favour the named methods and the upper corner denotes practical equivalence within 0.01 score units. Colour shows posterior draws per bin on a logarithmic scale. The diamond and corner percentages summarize the mean signed-rank mass of pair-averaged dataset differences. Dashed boundaries separate regions with different largest shares. The outcome is AUC for default prediction. Champion-level comparison: one representative per model family.}
 \label{fig:experiment1-pd-family-pd-stat-probability}
 ```
 
@@ -376,22 +346,22 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 \label{fig:experiment1-lgd-lgd-bar-mean-r2}
 ```
 
-**`lgd_rank_matrix_r2.pdf`**
+**`lgd_heatmap_normalized_r2.pdf`**
 ```latex
-\caption{Within-dataset method ranks by \(R^2\) for loss given default (LGD). Lower ranks are better; columns follow average rank across datasets. Foundation models are highlighted in red. Each method uses its available datasets; coverage can differ between methods.}
-\label{fig:experiment1-lgd-lgd-rank-matrix-r2}
+\caption{Normalized \(R^2\) on loss given default (LGD) datasets. TabArena's dataset score rescales five-fold means relative to the best and median method on each dataset. One denotes a dataset best. Values below the median normally score zero, with the denominator floored at 0.00001. Each cell shows one method on one dataset. Grey cells lack five observed folds. Each method uses its available datasets; coverage can differ between methods.}
+\label{fig:experiment1-lgd-lgd-heatmap-normalized-r2}
+```
+
+**`lgd_bar_mean_normalized_r2.pdf`**
+```latex
+\caption{Normalized \(R^2\) on loss given default (LGD) datasets. TabArena's dataset score rescales five-fold means relative to the best and median method on each dataset. One denotes a dataset best. Values below the median normally score zero, with the denominator floored at 0.00001. Bars show the mean across a method's observed datasets. Whiskers span the 25th and 75th percentiles of its dataset scores. Fill indicates model family. Each method uses its available datasets; coverage can differ between methods.}
+\label{fig:experiment1-lgd-lgd-bar-mean-normalized-r2}
 ```
 
 **`lgd_ranking_r2.pdf`**
 ```latex
-\caption{Mean rank of each method across loss given default (LGD) datasets, based on \(R^2\). Lower ranks are better. The open circle shows the mean and the filled diamond the median. Lines span the middle 50\% of ranks and collapse to a point when both quartiles agree. The number beside each method gives its observed dataset count. Foundation models are highlighted in red. Each method uses its available datasets; coverage can differ between methods.}
+\caption{Mean rank of each method across loss given default (LGD) datasets, based on \(R^2\). Lower ranks are better. Bar height gives the mean of the available within-dataset ranks, with tied methods sharing the average position. Fill identifies model family. Foundation models are highlighted in red. Each method uses its available datasets; coverage can differ between methods.}
 \label{fig:experiment1-lgd-lgd-ranking-r2}
-```
-
-**`lgd_normalized_r2.pdf`**
-```latex
-\caption{Normalized \(R^2\) across loss given default (LGD) datasets. TabArena's dataset normalization uses five-fold means and anchors the scale at the median method (0) and best method (1), clipping worse scores at zero. The score denominator has a floor of 0.00001. The open circle is the mean across datasets, the diamond the median and the line the interquartile range. The right-hand count gives eligible datasets for each method. Each method uses its available datasets; coverage can differ between methods.}
-\label{fig:experiment1-lgd-lgd-normalized-r2}
 ```
 
 **`lgd_bar_mean_pearson_corr.pdf`**
@@ -420,14 +390,8 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 
 **`lgd_cost_quality_r2.pdf`**
 ```latex
-\caption{Measured compute and \(R^2\) on loss given default (LGD) datasets shared by all timed methods. Left and right panels summarize the mean and median respectively. The horizontal axis summarizes fold-level sums of search, fit or setup, and test prediction. The vertical axis summarizes per-dataset scores. The dashed frontier identifies the best score attainable at each observed time budget. Numbers refer to the key. Red marks foundation models on H100 and blue marks CPU baselines.}
+\caption{Measured compute and \(R^2\) on loss given default (LGD) datasets shared by all timed methods. Top and bottom panels summarize the mean and median respectively. The horizontal axis summarizes fold-level sums of search, fit or setup, and test prediction. The vertical axis summarizes per-dataset scores. The dashed frontier identifies the best score attainable at each observed time budget. Each point carries its method name. Red stars denote foundation models on H100 and blue circles denote CPU baselines. Rings mark all efficient choices, including ties at identical costs and scores.}
 \label{fig:experiment1-lgd-lgd-cost-quality-r2}
-```
-
-**`lgd_cost_quality_normalized_r2.pdf`**
-```latex
-\caption{Measured compute and normalized \(R^2\) on loss given default (LGD) datasets shared by all timed methods. Left and right panels summarize the mean and median respectively. The horizontal axis summarizes fold-level sums of search, fit or setup, and test prediction. The vertical axis summarizes per-dataset scores. Normalization uses all methods with five folds on each dataset. The dashed frontier identifies the best score attainable at each observed time budget. Numbers refer to the key. Red marks foundation models on H100 and blue marks CPU baselines.}
-\label{fig:experiment1-lgd-lgd-cost-quality-normalized-r2}
 ```
 
 **`lgd_tabpfn_v3_5_vs_catboost_sizetrend_r2.pdf`**
@@ -460,12 +424,6 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 \label{fig:experiment1-lgd-lgd-selected-calibration-summary}
 ```
 
-**`lgd_calibration_deciles.pdf`**
-```latex
-\caption{Within every dataset the pooled out-of-fold predictions are ranked into ten equal-count bins; each curve traces one method's mean predicted against mean observed LGD per bin, averaged across datasets with equal weight. The dashed diagonal marks perfect calibration: above it the method underpredicts, below it overpredicts.}
-\label{fig:experiment1-lgd-lgd-calibration-deciles}
-```
-
 **`lgd_per_dataset_prediction_density_p1.pdf`**
 ```latex
 \caption{Prediction density per dataset (rows) and compared method (columns), page 1 of 2. Each panel is a two-dimensional kernel density of the raw out-of-fold prediction and realized LGD pairs; density hugging the dashed diagonal is well calibrated and sharp, while a horizontal smear marks predictions that barely track the loss. Unlike the binned grid, this view keeps the full prediction distribution rather than bin averages.}
@@ -488,7 +446,7 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 
 **`lgd_stat_effects.pdf`**
 ```latex
-\caption{Signed score differences from the named reference. Each point compares the two methods on one dataset. Diamonds mark median differences. Positive values favour the method on the vertical axis. The outcome is $R^2$ for loss given default. Each method is compared on its available matched datasets.}
+\caption{Signed score differences from the named reference. Each coloured point compares the two methods on one dataset. Colour identifies the family in the legend. Diamonds mark median differences. Positive values favour the method on the vertical axis. The outcome is $R^2$ for loss given default. Each method is compared on its available matched datasets.}
 \label{fig:experiment1-lgd-stats-lgd-stat-effects}
 ```
 
@@ -530,13 +488,13 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 
 **`lgd_significance.pdf`**
 ```latex
-\caption{Pairwise comparison of method ranks by \(R^2\) across loss given default (LGD) datasets. Cells show Shaffer-adjusted \(p\)-values. Shaded cells mark differences at the 5 percent level. Values below 0.001 are displayed as such. Foundation models are highlighted in red. The comparison includes learners with scores on all datasets.}
+\caption{Pairwise comparison of method ranks by \(R^2\) across loss given default (LGD) datasets. Cells show Shaffer-adjusted \(p\)-values. The colour scale runs from green for small values through yellow at 0.05 to red for large values. Asterisks mark adjusted values at or below 0.05. Values below 0.001 are displayed as such. Foundation models are highlighted in red. The comparison includes learners with scores on all datasets.}
 \label{fig:experiment1-lgd-stats-lgd-significance}
 ```
 
 **`lgd_stat_probability.pdf`**
 ```latex
-\caption{Bayesian signed-rank comparison of paired dataset scores. Segments show posterior mean signed-rank mass below, inside and above the ±0.01 equivalence region for Walsh averages of paired differences (pairwise averages of dataset effects). Each comparison sums to 100\%. The outcome is $R^2$ for loss given default. The comparison includes learners with scores on all datasets.}
+\caption{Bayesian signed-rank comparison of paired dataset scores. Each triangle represents one method pair. The lower corners favour the named methods and the upper corner denotes practical equivalence within 0.01 score units. Colour shows posterior draws per bin on a logarithmic scale. The diamond and corner percentages summarize the mean signed-rank mass of pair-averaged dataset differences. Dashed boundaries separate regions with different largest shares. The outcome is $R^2$ for loss given default. The comparison includes learners with scores on all datasets.}
 \label{fig:experiment1-lgd-stats-lgd-stat-probability}
 ```
 
@@ -550,7 +508,7 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 
 **`lgd_stat_effects.pdf`**
 ```latex
-\caption{Signed score differences from the named reference. Each point compares the two methods on one dataset. Diamonds mark median differences. Positive values favour the method on the vertical axis. The outcome is $R^2$ for loss given default. Champion-level comparison: one representative per model family.}
+\caption{Signed score differences from the named reference. Each coloured point compares the two methods on one dataset. Colour identifies the family in the legend. Diamonds mark median differences. Positive values favour the method on the vertical axis. The outcome is $R^2$ for loss given default. Champion-level comparison: one representative per model family.}
 \label{fig:experiment1-lgd-family-lgd-stat-effects}
 ```
 
@@ -586,7 +544,7 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 
 **`lgd_significance.pdf`**
 ```latex
-\caption{Pairwise comparison of method ranks by \(R^2\) across loss given default (LGD) datasets. Cells show Shaffer-adjusted \(p\)-values. Shaded cells mark differences at the 5 percent level. Values below 0.001 are displayed as such. Foundation models are highlighted in red. Champion-level comparison: one representative per model family.}
+\caption{Pairwise comparison of method ranks by \(R^2\) across loss given default (LGD) datasets. Cells show Shaffer-adjusted \(p\)-values. The colour scale runs from green for small values through yellow at 0.05 to red for large values. Asterisks mark adjusted values at or below 0.05. Values below 0.001 are displayed as such. Foundation models are highlighted in red. Champion-level comparison: one representative per model family.}
 \label{fig:experiment1-lgd-family-lgd-significance}
 ```
 
@@ -598,7 +556,7 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 
 **`lgd_stat_probability.pdf`**
 ```latex
-\caption{Bayesian signed-rank comparison of paired dataset scores. Segments show posterior mean signed-rank mass below, inside and above the ±0.01 equivalence region for Walsh averages of paired differences (pairwise averages of dataset effects). Each comparison sums to 100\%. The outcome is $R^2$ for loss given default. Champion-level comparison: one representative per model family.}
+\caption{Bayesian signed-rank comparison of paired dataset scores. Each triangle represents one method pair. The lower corners favour the named methods and the upper corner denotes practical equivalence within 0.01 score units. Colour shows posterior draws per bin on a logarithmic scale. The diamond and corner percentages summarize the mean signed-rank mass of pair-averaged dataset differences. Dashed boundaries separate regions with different largest shares. The outcome is $R^2$ for loss given default. Champion-level comparison: one representative per model family.}
 \label{fig:experiment1-lgd-family-lgd-stat-probability}
 ```
 
@@ -660,7 +618,7 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 
 **`pd_sweep_grid_row_limit_auc.pdf`**
 ```latex
-\caption{Mean held-out \(\mathrm{AUC}\) by dataset size before splitting (logarithmic row scale) for probability of default (PD). Each panel is one dataset. Lines join observed fold means for the same method. All panels use the same axes.}
+\caption{Mean held-out \(\mathrm{AUC}\) by dataset size before splitting (linear row scale) for probability of default (PD). Each panel is one dataset. Lines join observed fold means for the same method. All panels use the same axes.}
 \label{fig:experiment2-pd-pd-sweep-grid-row-limit-auc}
 ```
 
@@ -776,7 +734,7 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 
 **`lgd_sweep_grid_row_limit_r2.pdf`**
 ```latex
-\caption{Mean held-out \(R^2\) by dataset size before splitting (logarithmic row scale) for loss given default (LGD). Each panel is one dataset. Lines join observed fold means for the same method. All panels use the same axes.}
+\caption{Mean held-out \(R^2\) by dataset size before splitting (linear row scale) for loss given default (LGD). Each panel is one dataset. Lines join observed fold means for the same method. All panels use the same axes.}
 \label{fig:experiment2-lgd-lgd-sweep-grid-row-limit-r2}
 ```
 
