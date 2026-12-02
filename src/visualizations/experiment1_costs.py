@@ -151,9 +151,15 @@ def phase_summary(panel, statistic):
     return values.where(grouped.count().eq(grouped.size(), axis="index"))
 
 
-def _phase_means(panel):
-    values = phase_summary(panel, "mean").sort_values("total")
-    return values[list(PHASE_ORDER)], values["total"]
+def pooled_phase_budget(panel):
+    """Pool stage seconds over the same fully measured folds for each method."""
+    costs = _fold_costs(panel)
+    complete = costs.loc[costs["total"].notna()].groupby(panel["method"])
+    seconds = complete[list(PHASE_ORDER)].sum()
+    totals = seconds.sum(axis=1)
+    shares = seconds.div(totals.where(totals.gt(0)), axis="index") * 100
+    counts = complete.size()
+    return shares, totals.div(counts), counts
 
 
 def _cpu_methods(panel):
@@ -168,25 +174,27 @@ def _cpu_methods(panel):
     return set(hardware[hardware.str.contains("cpu") & ~hardware.str.contains("nvidia")].index)
 
 
-HARDWARE_NOTE = ("Reference baselines were measured on CPU (hatched); "
-                 "foundation models on one NVIDIA H100 GPU.")
-
-
 def _fmt_seconds(value):
     """Compact label for a duration in seconds, readable at publication size."""
     if not np.isfinite(value):
         return ""
     if value == 0:
         return "0 s"
+    if value < .001:
+        return f"{value * 1e6:,.1f} µs"
+    if value < .1:
+        return f"{value * 1e3:.1f} ms"
     if value < 1:
         return f"{value:.2f} s"
+    if value < 10:
+        return f"{value:.1f} s"
     if value < 600:
         return f"{value:.0f} s"
     return f"{value / 60:.0f} min"
 
 
 def cost_phase_bars(panel, task_name, out_dir):
-    """Paired panels on a common scale, with totals formed within each fold."""
+    """Median stage times and median of the within-fold totals."""
     from matplotlib.patches import Patch
     from matplotlib.ticker import FuncFormatter, LogLocator
     from src.visualizations.experiment_plots import _color_foundation_ticks
@@ -194,46 +202,43 @@ def cost_phase_bars(panel, task_name, out_dir):
     stem = f"{task_name.lower()}_cost_by_phase"
     if panel.empty:
         return _unmeasured_time_figure(task_name, stem, out_dir)
-    means = phase_summary(panel, "mean").sort_values("total")
-    medians = phase_summary(panel, "median").reindex(means.index)
-    methods = means.index.tolist()
+    medians = phase_summary(panel, "median").sort_values("total")
+    methods = medians.index.tolist()
     cpu = _cpu_methods(panel)
+    search_flags = panel.get("used_hpo", pd.Series(None, index=panel.index, dtype=object))
+    skipped = search_flags.eq(False).fillna(False).groupby(panel["method"]).all()
     positions = np.arange(len(methods))[::-1]
-    fig, axes = plt.subplots(1, 2, sharex=True, sharey=True, layout="constrained",
-                             figsize=(12, max(4.5, .76 * len(methods) + 1.8)))
-    values = np.r_[means.to_numpy().ravel(), medians.to_numpy().ravel()]
+    fig, ax = plt.subplots(layout="constrained", figsize=(8.5, max(4.5, .77 * len(methods) + 1.5)))
+    values = medians.to_numpy(dtype=float)
     positive = values[np.isfinite(values) & (values > 0)]
     floor = positive.min() / 2.5 if positive.size else .001
     ceiling = positive.max() * 5 if positive.size else 1
-    for ax, summary, title in zip(axes, (means, medians), ("Mean fold time", "Median fold time")):
-        ax.set_xscale("log")
-        ax.set_xlim(floor, ceiling)
-        ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:,g}"))
-        ax.xaxis.set_minor_locator(LogLocator(base=10, subs=(2, 5)))
-        ax.set_axisbelow(True)
-        ax.grid(axis="x", which="major", color="#aebbc4", lw=.65)
-        ax.grid(axis="x", which="minor", color="#dce2e6", lw=.4)
-        for phase, offset in zip((*PHASE_ORDER, "total"), (.29, .095, -.095, -.29)):
-            raw = summary[phase].to_numpy(dtype=float)
-            end = np.where(np.isfinite(raw) & (raw > 0), raw, floor)
-            bars = ax.barh(positions + offset, end - floor, left=floor, height=.15,
-                           color=PHASE_COLORS[phase], edgecolor="white", linewidth=.3, zorder=2)
-            for y, item, x, method, bar in zip(positions + offset, raw, end, methods, bars):
-                if method in cpu:
-                    bar.set_hatch("///")
-                label = _fmt_seconds(item) if np.isfinite(item) else "unavailable"
-                if phase == "hpo_time" and item == 0:
-                    label = "none"
-                ax.annotate(label, (x, y), xytext=(3, 0), textcoords="offset points",
-                            va="center", fontsize=8, color="#263544")
-        ax.set_title(title, fontsize=12)
-        ax.set_yticks(positions, methods)
-        ax.tick_params(labelsize=9)
-        ax.grid(axis="y", visible=False)
-    _color_foundation_ticks(axes[0], axis="y")
-    fig.suptitle(f"{task_name} · Time per fold by stage and in total", fontweight="bold")
-    for ax in axes:
-        ax.set_xlabel("Seconds per fold (log scale)", fontsize=10)
+    ax.set_xscale("log")
+    ax.set_xlim(floor, ceiling)
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:,g}"))
+    ax.xaxis.set_minor_locator(LogLocator(base=10, subs=(2, 5)))
+    ax.set_axisbelow(True)
+    ax.grid(axis="x", which="major", color="#aebbc4", lw=.65)
+    ax.grid(axis="x", which="minor", color="#dce2e6", lw=.4)
+    for phase, offset in zip((*PHASE_ORDER, "total"), (.29, .095, -.095, -.29)):
+        raw = medians[phase].to_numpy(dtype=float)
+        end = np.where(np.isfinite(raw) & (raw > 0), raw, floor)
+        bars = ax.barh(positions + offset, end - floor, left=floor, height=.15,
+                       color=PHASE_COLORS[phase], edgecolor="white", linewidth=.3, zorder=2)
+        for y, item, x, method, bar in zip(positions + offset, raw, end, methods, bars):
+            if method in cpu:
+                bar.set_hatch("///")
+            label = _fmt_seconds(item) if np.isfinite(item) else "unavailable"
+            if phase == "hpo_time" and item == 0 and skipped[method]:
+                label = "none"
+            ax.annotate(label, (x, y), xytext=(3, 0), textcoords="offset points",
+                        va="center", fontsize=8, color="#263544")
+    ax.set_yticks(positions, methods)
+    _color_foundation_ticks(ax, axis="y")
+    ax.tick_params(labelsize=9)
+    ax.grid(axis="y", visible=False)
+    ax.set_title(f"{task_name} · Median fold time by stage and in total", fontweight="bold")
+    ax.set_xlabel("Seconds per fold (log scale)", fontsize=10)
     handles = [Patch(color=PHASE_COLORS[p], label=PHASE_LABELS.get(p, "Total"))
                for p in (*PHASE_ORDER, "total")]
     if cpu:
@@ -247,46 +252,58 @@ def cost_phase_bars(panel, task_name, out_dir):
 
 
 def cost_composition_bars(panel, task_name, out_dir):
-    """Share of each method's measured budget spent on search, fit and inference."""
+    """Stage shares of pooled wall time, alongside the mean total and fold count."""
+    from matplotlib.patches import Patch
+    from src.visualizations.experiment_plots import _color_foundation_ticks
+
     stem = f"{task_name.lower()}_cost_composition"
     if panel.empty:
         return _unmeasured_time_figure(task_name, stem, out_dir)
-    means, totals = _phase_means(panel)
-    # div() would re-sort the index; keep the cheapest-first order of the
-    # companion stage figure so the two read as one pair.
-    shares = (means.div(totals.replace(0.0, np.nan), axis=0) * 100
-              ).reindex(means.index)
+    shares, mean_total, counts = pooled_phase_budget(panel)
+    if shares.empty:
+        return _unmeasured_time_figure(task_name, stem, out_dir)
+    median_total = phase_summary(panel, "median").loc[shares.index, "total"]
+    shares = shares.loc[median_total.sort_values().index]
     methods = list(shares.index)
     cpu = _cpu_methods(panel)
     positions = np.arange(len(methods))[::-1]
 
-    fig, (ax, key) = plt.subplots(2, 1, figsize=(10, max(4.5, .45 * len(methods) + 2.8)),
-                                  height_ratios=(max(2.5, .45 * len(methods)), .8),
-                                  layout="constrained")
+    fig, (ax, detail) = plt.subplots(1, 2, sharey=True, width_ratios=(5, 1.35),
+                                    figsize=(9.2, max(3.5, .4 * len(methods) + 1.75)),
+                                    layout="constrained")
     left = np.zeros(len(methods))
     for phase in PHASE_ORDER:
         values = shares[phase].to_numpy(dtype=float)
-        bars = ax.barh(positions, values, left=left, height=0.62,
-                       color=PHASE_COLORS.get(phase, "#29384a"), edgecolor="black", linewidth=0.6,
+        bars = ax.barh(positions, np.nan_to_num(values), left=left, height=0.62,
+                       color=PHASE_COLORS[phase], edgecolor="white", linewidth=0.5,
                        label=PHASE_LABELS.get(phase, "Total"), zorder=3)
         for bar, method in zip(bars, methods, strict=True):
             bar.set_hatch("//" if method in cpu else "")
-        for y, value, start in zip(positions, values, left, strict=True):
+        for y, value, start, method in zip(positions, values, left, methods, strict=True):
             if value >= 9:
                 ax.text(start + value / 2, y, f"{value:.0f}%", va="center",
-                        ha="center", fontsize=10, color="white", fontweight="bold")
-        left = left + values
+                        ha="center", fontsize=9, color="white" if phase == "fit_time" else "#14292b",
+                        fontweight="bold", bbox=dict(facecolor=PHASE_COLORS[phase], edgecolor="none", pad=1)
+                        if method in cpu else None)
+        left += np.nan_to_num(values)
+    detail.set_axis_off()
+    detail.set_xlim(0, 1)
+    detail.set_title("Mean time / fold     Folds", fontsize=9, pad=5)
     for y, method in zip(positions, methods, strict=True):
-        ax.text(101.5, y, _fmt_seconds(totals[method]), va="center", ha="left",
-                fontsize=10, color="0.25")
+        if mean_total[method] == 0:
+            ax.text(50, y, "Zero measured time", va="center", ha="center", fontsize=9)
+        detail.text(.32, y, _fmt_seconds(mean_total[method]), va="center", ha="center", fontsize=9)
+        detail.text(.88, y, str(counts[method]), va="center", ha="center", fontsize=9)
     ax.set_xlim(0, 100)
-    ax.set_yticks(positions, [display_name(m) for m in methods])
-    ax.set_xlabel("Share of the measured per-fold budget (%)", fontweight="bold")
-    fig.supxlabel(HARDWARE_NOTE, fontsize=9, color="0.35", fontweight="normal")
-    ax.set_title(f"{task_name}: where the compute budget goes "
-                 "(total per fold at the right)", fontweight="bold", pad=26)
+    ax.set_yticks(positions, methods)
+    _color_foundation_ticks(ax, axis="y")
+    ax.set_xlabel("Share of total time across fully measured folds (%)", fontsize=10)
+    fig.suptitle(f"{task_name} · Where the compute goes", fontweight="bold")
     ax.grid(False)
-    key.set_axis_off()
-    key.legend(*ax.get_legend_handles_labels(), loc="center", ncol=2, frameon=False, fontsize=11)
-    ax.margins(x=0.14)
+    handles = [Patch(facecolor=PHASE_COLORS[phase]) for phase in PHASE_ORDER]
+    labels = [PHASE_LABELS[phase] for phase in PHASE_ORDER]
+    if cpu:
+        handles.append(Patch(facecolor="white", edgecolor="#404850", hatch="//"))
+        labels.append("CPU baseline (hatched)")
+    fig.legend(handles, labels, loc="outside lower center", ncol=2, frameon=False, fontsize=9)
     return _save(fig, out_dir, stem)

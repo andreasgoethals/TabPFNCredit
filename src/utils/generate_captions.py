@@ -428,7 +428,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         r"^(pd|lgd)_bar_compute_time$",
         lambda g: (
             (S_COMPUTE, 0, 0),
-            f"Mean measured time per {TASK_NAME[g[0]]} fold. Panels show the full fit or setup call, "
+            f"Median measured time per {TASK_NAME[g[0]]} fold. Panels show the full fit or setup call, "
             "held-out test prediction and completed hyperparameter search on independent seconds scales. "
             "Only folds with native phase measurements contribute.",
         ),
@@ -448,10 +448,10 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         r"^(pd|lgd)_cost_by_phase$",
         lambda g: (
             (S_COMPUTE, 0, 1),
-            f"Mean and median measured seconds per {TASK_NAME[g[0]]} evaluation fold for search, final fit or context "
-            "setup, held-out inference and their total. Each fold's three stages are added before summarizing. "
-            "None indicates a skipped search. Unknown durations are marked unavailable. Both panels use the same "
-            "logarithmic scale. Hatched bars denote CPU measurements and solid bars the H100 deployment.",
+            f"Median measured time per {TASK_NAME[g[0]]} evaluation fold for hyperparameter search, final fit or "
+            "context setup, held-out inference and their total. The total is the median of the sums within folds. "
+            "The axis is logarithmic. None indicates a skipped search. Hatched bars show CPU baselines and solid "
+            "bars show foundation models on H100.",
         ),
     ))
     R.append((
@@ -459,10 +459,10 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_COMPUTE, 0, 2),
             _with_foundation_note(
-                f"Share of each method's measured per-fold budget on {TASK_NAME[g[0]]} datasets spent on "
-                "hyperparameter search, final fit or in-context setup, and held-out inference; "
-                "the total appears to the right of each bar. Hatched bars were measured on CPU and the "
-                "remainder on one NVIDIA H100 GPU."
+                f"Share of measured time spent on search, final fit or context setup, and inference on {TASK_NAME[g[0]]} "
+                "datasets. Each share divides the stage's summed seconds by total seconds across the same fully timed "
+                "folds of that method. The right columns give the arithmetic mean total time per fold and the number "
+                "of folds pooled. Hatched bars show CPU baselines and solid bars show foundation models on H100."
             ),
         ),
     ))

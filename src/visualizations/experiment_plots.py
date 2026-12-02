@@ -2589,21 +2589,22 @@ def compute_time_bars(
     hpo_methods: Optional[Sequence[str]] = None,
     n_trials: int = 1,
 ) -> Optional[Path]:
-    """Compare recorded fit/setup, test prediction and hyperparameter search per fold."""
-    phases = _timing_phases(df)
-    means = phases.groupby(df["method"]).mean().dropna(how="all")
+    """Compare median recorded fit, prediction and search time per fold."""
+    phases = _timing_phases(df, [key for key in ("fit_time", "predict_time", "hpo_time") if key in df])
+    phases = phases.reindex(columns=["fit_time", "predict_time", "hpo_time"])
+    medians = phases.groupby(df["method"]).median().dropna(how="all")
     stem = f"{task_name.lower()}_bar_compute_time"
-    if means.empty:
+    if medians.empty:
         return _unmeasured_time_figure(task_name, stem, out_dir)
-    means = means.sort_values("predict_time")
-    fig, axes = plt.subplots(1, 3, sharey=True, figsize=figsize or (9, max(3, .32 * len(means) + 1.5)),
+    medians = medians.sort_values("predict_time")
+    fig, axes = plt.subplots(1, 3, sharey=True, figsize=figsize or (9, max(3, .32 * len(medians) + 1.5)),
                              layout="constrained")
-    positions = np.arange(len(means))
+    positions = np.arange(len(medians))
     for ax, key, title, color in zip(
-        axes, means.columns, ("Fit / setup", "Test inference", "HPO search"),
+        axes, medians.columns, ("Fit / setup", "Test inference", "HPO search"),
         ("#416c83", "#a85b20", "#577946"), strict=True,
     ):
-        values = means[key]
+        values = medians[key]
         present = values.notna()
         ax.set_title(title)
         ax.set_xlabel("Seconds per fold")
@@ -2619,8 +2620,8 @@ def compute_time_bars(
             ax.text(.5, .5, "No search run" if no_search else "No measurement",
                     transform=ax.transAxes, ha="center", va="center")
             ax.set_xticks([])
-    axes[0].set_yticks(positions, [_display_name(method) for method in means.index])
-    fig.suptitle(f"{task_name}: mean measured time by phase")
+    axes[0].set_yticks(positions, [_display_name(method) for method in medians.index])
+    fig.suptitle(f"{task_name} · Median fold time by stage")
     return _save(fig, out_dir, stem)
 
 
@@ -3289,7 +3290,7 @@ _LGD_METRIC_ORDER = ["R2", "RMSE", "MAE", "Spearman_Corr", "Pearson_Corr"]
 
 def _summary_text(df: pd.DataFrame, *, task_name: str, metric_order, sort_by, higher_is_better) -> str:
     """Shared core: one row per method, one column per metric (mean across all
-    fold×dataset observations), plus means for measured timing phases. All-NaN columns
+    fold×dataset observations), plus medians for measured fold times. All-NaN columns
     (a metric the task never emits) are dropped, so PD tables carry no orphan
     regression columns and vice versa."""
     present: Dict[str, str] = {}
@@ -3308,10 +3309,11 @@ def _summary_text(df: pd.DataFrame, *, task_name: str, metric_order, sort_by, hi
     table = table.dropna(axis=1, how="all")   # drop metrics this task never emits
     labels = {"fit_time": "Fit/setup (s)", "parameter_training_time": "Parameter training (s)",
               "predict_time": "Test inference (s)", "hpo_time": "HPO search (s)"}
-    phase_means = _timing_phases(df, labels).groupby(df["method"]).mean()
-    for key, label in labels.items():
-        if phase_means[key].notna().any():
-            table[label] = phase_means[key]
+    phases = _timing_phases(df, [key for key in labels if key in df])
+    phase_medians = phases.groupby(df["method"]).median()
+    for key in phase_medians:
+        if phase_medians[key].notna().any():
+            table[f"Median {labels[key]}"] = phase_medians[key]
 
     if sort_by and _pretty_metric(sort_by) in table.columns:
         table = table.sort_values(_pretty_metric(sort_by), ascending=not higher_is_better)
@@ -3328,7 +3330,7 @@ def _summary_text(df: pd.DataFrame, *, task_name: str, metric_order, sort_by, hi
 def pd_summary_text(df: pd.DataFrame, *, task_name: str = "PD",
                     sort_by: Optional[str] = "AUC", higher_is_better: bool = True) -> str:
     """Copy-pasteable table of the mean of every **PD (classification)** metric
-    per method, plus mean compute time. Not a leaderboard (full list); pass
+    per method, plus median fold times. Not a leaderboard (full list); pass
     ``sort_by=None`` for alphabetical order."""
     return _summary_text(df, task_name=task_name, metric_order=_PD_METRIC_ORDER,
                          sort_by=sort_by, higher_is_better=higher_is_better)
@@ -3337,7 +3339,7 @@ def pd_summary_text(df: pd.DataFrame, *, task_name: str = "PD",
 def lgd_summary_text(df: pd.DataFrame, *, task_name: str = "LGD",
                      sort_by: Optional[str] = "R2", higher_is_better: bool = True) -> str:
     """Copy-pasteable table of the mean of every **LGD (regression)** metric
-    per method, plus mean compute time. Not a leaderboard (full list); pass
+    per method, plus median fold times. Not a leaderboard (full list); pass
     ``sort_by=None`` for alphabetical order."""
     return _summary_text(df, task_name=task_name, metric_order=_LGD_METRIC_ORDER,
                          sort_by=sort_by, higher_is_better=higher_is_better)
