@@ -71,6 +71,7 @@ def metric_matrix(
     min_datasets: int = 1,
     expected_folds: Optional[int] = None,
     datasets: Optional[Sequence[str]] = None,
+    report_missing: bool = True,
 ) -> pd.DataFrame:
     """datasets x methods matrix of ``metric`` means from a summary DataFrame.
 
@@ -100,7 +101,8 @@ def metric_matrix(
     mat = mat.reindex(sorted(mat.index, key=_ds_sort_key))
     incomplete = mat.columns[mat.isna().any()].tolist()
     if incomplete:
-        print(f"[stat] dropping methods with missing datasets: {incomplete}")
+        if report_missing:
+            print(f"[stat] dropping methods with missing datasets: {incomplete}")
         mat = mat.drop(columns=incomplete)
     mat = mat.dropna(axis=0, how="any")
     if mat.shape[0] < min_datasets:
@@ -895,16 +897,16 @@ def plot_significance_matrix(
                            label_chars=_longest_label(methods))
     fig, ax = plt.subplots(figsize=geo["figsize"])
     _adjusted_p_heatmap(ax, apv_table, methods, procedure, alpha,
-                        title, geo["title_fs"], geo["annot_fs"], square=False)
-    _style_matrix_ticks(ax, geo["tick_fs"])
-    fig.tight_layout()
+                        title, geo["title_fs"], geo["tick_fs"], square=False)
     return _finish(fig, out_path)
 
 
 def _adjusted_p_heatmap(ax, apv_table, methods, procedure, alpha, title,
-                        title_fs, annot_fs, *, square):
+                        title_fs, tick_fs, *, square, annotate=True):
     import seaborn as sns
     from matplotlib.colors import TwoSlopeNorm
+    from matplotlib.textpath import TextToPath
+    from seaborn.utils import relative_luminance
 
     p = pd.DataFrame(np.nan, index=methods, columns=methods)
     for row in apv_table.itertuples():
@@ -912,22 +914,56 @@ def _adjusted_p_heatmap(ax, apv_table, methods, procedure, alpha, title,
             value = getattr(row, procedure)
             p.loc[row.method_1, row.method_2] = value
             p.loc[row.method_2, row.method_1] = value
+    dense = len(methods) >= 12
+
     def format_p(value):
         if pd.isna(value):
             return ""
+        if value == 1:
+            return "1"
         number = "<0.001" if value < .001 else f"{value:.3f}"
-        return number + ("*" if value <= alpha else "")
+        return number.replace("0.", ".") if dense else number
 
     ax.set_facecolor("#e6e6e6")
-    sns.heatmap(p, annot=p.map(format_p) if annot_fs else False, fmt="", cmap="RdYlGn_r",
+    sns.heatmap(p, annot=p.map(format_p) if annotate else False, fmt="", cmap="RdYlGn_r",
                 norm=TwoSlopeNorm(vmin=0, vcenter=alpha, vmax=1), linewidths=.5, linecolor="white",
                 square=square, xticklabels=True, yticklabels=True,
                 cbar_kws={"label": "Adjusted p-value", "ticks": [0, alpha, .5, 1], **MATRIX_CBAR_KW},
-                annot_kws={"fontsize": annot_fs}, ax=ax)
+                ax=ax)
     procedure_label = procedure.replace("_", "–").title()
     ax.set_title(title or f"{procedure_label}-adjusted mean-rank p-values\n"
-                 f"An asterisk marks adjusted p ≤ {alpha:g}",
+                 f"Bold values indicate adjusted p ≤ {alpha:g}",
                  fontsize=title_fs, fontweight="bold", pad=10)
+    _style_matrix_ticks(ax, tick_fs)
+    ax.grid(False)
+    fig = ax.figure
+    fig.tight_layout()
+    if not ax.texts:
+        return
+
+    # Fit the type to the final tiles, after the colour bar and method names take their space.
+    cell_w, cell_h = ax.get_position().size * fig.get_size_inches() * 72 / len(methods)
+    luminance = relative_luminance(ax.collections[0].get_facecolors()).reshape(p.shape)
+    glyphs = TextToPath()
+    widths = {}
+    for label in ax.texts:
+        col, row = map(int, label.get_position())
+        weight = "bold" if p.iat[row, col] <= alpha else "normal"
+        label.set_fontweight(weight)
+        # Pick the higher-contrast ink on each tile.
+        label.set_color("black" if luminance[row, col] > .179 else "white")
+        key = (label.get_text(), weight)
+        if key not in widths:
+            font = label.get_fontproperties().copy()
+            font.set_size(1)
+            widths[key] = glyphs.get_text_width_height_descent(key[0], font, False)[0]
+
+    # A rare '<.001' label can use a slightly smaller size without shrinking a whole dense grid.
+    ordinary = [w for (s, _), w in widths.items() if not (dense and s.startswith("<"))]
+    size = min(24, .62 * cell_h, .90 * cell_w / max(ordinary or widths.values()))
+    for label in ax.texts:
+        width = widths[label.get_text(), label.get_fontweight()]
+        label.set_fontsize(min(size, .90 * cell_w / width))
 
 
 def plot_win_loss_matrix(
@@ -1056,6 +1092,48 @@ def plot_pama_bars(
     return _finish(fig, out_path)
 
 
+def pairwise_win_percentages(matrix: pd.DataFrame, *, higher_is_better: bool = True) -> pd.DataFrame:
+    """Percentage of matched datasets on which the row method strictly beats the column method."""
+    finite = matrix.replace([np.inf, -np.inf], np.nan)
+    observed = finite.notna().astype(int)
+    matched = observed.T.dot(observed)
+    wins = win_loss_tie(finite, higher_is_better=higher_is_better)
+    percentages = wins.mul(100).div(matched.where(matched.gt(0)))
+    return percentages.mask(np.eye(len(percentages), dtype=bool))
+
+
+def plot_win_percentage_matrix(
+    matrix: pd.DataFrame,
+    *,
+    higher_is_better: bool = True,
+    metric_name: str = "",
+    compact: bool = False,
+    out_path: Path | None = None,
+):
+    """Show whole-number strict win percentages on a fixed 0–100 colour scale."""
+    import seaborn as sns
+
+    order = average_ranks(matrix, higher_is_better=higher_is_better).index
+    shares = pairwise_win_percentages(matrix, higher_is_better=higher_is_better).loc[order, order]
+    if compact:
+        figsize, tick_fs, annot_fs, _, title_fs = _matrix_layout(len(order))
+    else:
+        geo = _matrix_geometry(len(order), n_chars=3, cbar=False, label_chars=_longest_label(order))
+        figsize, tick_fs, annot_fs, title_fs = (geo[k] for k in ("figsize", "tick_fs", "annot_fs", "title_fs"))
+    fig, ax = plt.subplots(figsize=figsize)
+    ax.set_facecolor("#e6e6e6")
+    sns.heatmap(shares, vmin=0, vmax=100, cmap="RdYlGn", annot=True, fmt=".0f",
+                cbar=False, square=compact, linewidths=.4, linecolor="white",
+                xticklabels=True, yticklabels=True, annot_kws={"fontsize": annot_fs}, ax=ax)
+    metric = f" · {_pretty_metric(metric_name)}" if metric_name else ""
+    ax.set_title(f"Datasets where the row method wins (%){metric}", fontsize=title_fs,
+                 fontweight="bold", pad=10)
+    _style_matrix_ticks(ax, tick_fs)
+    ax.grid(False)
+    fig.tight_layout()
+    return _finish(fig, out_path)
+
+
 def plot_wilcoxon_wl_matrix(
     matrix: pd.DataFrame,
     *,
@@ -1064,44 +1142,9 @@ def plot_wilcoxon_wl_matrix(
     metric_name: str = "",
     out_path: Optional[Path] = None,
 ):
-    """k x k matrix of pairwise Wilcoxon results: cell text = "W/L" of the ROW
-    method vs the COLUMN method, with a trailing ``*`` when the Holm-corrected
-    p-value is <= alpha. Cell colour = win-loss margin. Methods ordered by
-    average rank (best first)."""
-    import seaborn as sns
-    tab = wilcoxon_holm_pairwise(matrix, higher_is_better=higher_is_better, alpha=alpha)
-    order = list(average_ranks(matrix, higher_is_better=higher_is_better).index)
-    k = len(order)
-    margin = pd.DataFrame(np.nan, index=order, columns=order, dtype=float)
-    annot = pd.DataFrame("", index=order, columns=order, dtype=object)
-    for r in tab.itertuples():
-        # Just the Win/Loss ratio -- significance is reported separately as
-        # text (see significant_pairs_text), per the cleaner two-part layout.
-        annot.loc[r.method_1, r.method_2] = f"{r.wins}/{r.losses}"
-        annot.loc[r.method_2, r.method_1] = f"{r.losses}/{r.wins}"
-        margin.loc[r.method_1, r.method_2] = r.wins - r.losses
-        margin.loc[r.method_2, r.method_1] = r.losses - r.wins
-    vmax = float(np.nanmax(np.abs(margin.values))) or 1.0
-    # Sized in TRUE PRINTED units for A4 -- the old 0.52*k+3.5 rule produced a
-    # 520 mm-wide figure, so at \textwidth the title printed at 4.9 pt and the
-    # cell text at 4.0 pt. Cell text is sized to FILL its cell.
-    n_chars = max((len(s) for s in annot.to_numpy().ravel() if s), default=4)
-    geo = _matrix_geometry(k, n_chars=n_chars, cbar=False,
-                           label_chars=_longest_label(order))
-    fig, ax = plt.subplots(figsize=geo["figsize"])
-    sns.heatmap(margin, annot=annot, fmt="", cmap="RdBu_r", center=0,
-                vmin=-vmax, vmax=vmax, linewidths=0.4, linecolor="white",
-                xticklabels=True, yticklabels=True,
-                cbar=False, annot_kws={"fontsize": geo["annot_fs"]}, ax=ax)
-    ax.set_title(f"Pairwise Win/Loss of row vs column ({_pretty_metric(metric_name)})",
-                 fontweight="bold", fontsize=geo["title_fs"])
-    ax.set_xlabel(""); ax.set_ylabel(""); ax.tick_params(labelsize=geo["tick_fs"])
-    for lbl in ax.get_xticklabels():
-        lbl.set_rotation(45); lbl.set_horizontalalignment("right")
-    _color_foundation_ticks(ax, axis="x")
-    _color_foundation_ticks(ax, axis="y")
-    fig.tight_layout()
-    return _finish(fig, out_path)
+    """Draw the descriptive dataset win matrix using the original plotting interface."""
+    return plot_win_percentage_matrix(matrix, higher_is_better=higher_is_better,
+                                      metric_name=metric_name, out_path=out_path)
 
 
 def _matrix_layout(k: int):
@@ -1149,12 +1192,10 @@ def plot_significance_matrix_compact(
 ):
     """Plot adjusted mean-rank p-values for a small panel using square cells."""
     methods = list(order) if order is not None else list(methods)
-    figsize, tick_fs, annot_fs, show_annot, title_fs = _matrix_layout(len(methods))
+    figsize, tick_fs, _, show_annot, title_fs = _matrix_layout(len(methods))
     fig, ax = plt.subplots(figsize=figsize)
     _adjusted_p_heatmap(ax, apv_table, methods, procedure, alpha,
-                        title, title_fs, annot_fs if show_annot else None, square=True)
-    _style_matrix_ticks(ax, tick_fs)
-    fig.tight_layout()
+                        title, title_fs, tick_fs, square=True, annotate=show_annot)
     return _finish(fig, out_path)
 
 
@@ -1166,32 +1207,9 @@ def plot_wilcoxon_wl_matrix_compact(
     metric_name: str = "",
     out_path: Optional[Path] = None,
 ):
-    """Compact pairwise win/loss heatmap for the FAMILY / champion notebooks:
-    square cells, larger labels, a clean title. ``plot_wilcoxon_wl_matrix`` (the
-    all-learner version) is left untouched."""
-    import seaborn as sns
-    tab = wilcoxon_holm_pairwise(matrix, higher_is_better=higher_is_better, alpha=alpha)
-    order = list(average_ranks(matrix, higher_is_better=higher_is_better).index)
-    k = len(order)
-    margin = pd.DataFrame(np.nan, index=order, columns=order, dtype=float)
-    annot = pd.DataFrame("", index=order, columns=order, dtype=object)
-    for r in tab.itertuples():
-        annot.loc[r.method_1, r.method_2] = f"{r.wins}/{r.losses}"
-        annot.loc[r.method_2, r.method_1] = f"{r.losses}/{r.wins}"
-        margin.loc[r.method_1, r.method_2] = r.wins - r.losses
-        margin.loc[r.method_2, r.method_1] = r.losses - r.wins
-    vmax = float(np.nanmax(np.abs(margin.values))) or 1.0
-    figsize, tick_fs, annot_fs, show_annot, title_fs = _matrix_layout(k)
-    fig, ax = plt.subplots(figsize=figsize)
-    sns.heatmap(margin, annot=annot if show_annot else False, fmt="", cmap="RdBu_r", center=0,
-                vmin=-vmax, vmax=vmax, linewidths=0.4, linecolor="white", square=True,
-                cbar=False, annot_kws={"fontsize": annot_fs}, ax=ax)
-    nm = _pretty_metric(metric_name)
-    ax.set_title(f"Pairwise win/loss, row vs column{' — ' + nm if nm else ''}",
-                 fontweight="bold", fontsize=title_fs, pad=12)
-    _style_matrix_ticks(ax, tick_fs)
-    fig.tight_layout()
-    return _finish(fig, out_path)
+    """Draw the family win matrix using the original compact plotting interface."""
+    return plot_win_percentage_matrix(matrix, higher_is_better=higher_is_better,
+                                      metric_name=metric_name, compact=True, out_path=out_path)
 
 
 def _paired_result_line(row, matrix):
@@ -1213,6 +1231,7 @@ def significant_pairs_text(
     higher_is_better: bool = True,
     alpha: float = 0.05,
     metric_name: str = "",
+    results: pd.DataFrame | None = None,
 ) -> str:
     """Plain-text list of the method pairs whose performance differs
     significantly, Holm-corrected over all pairs. ``test`` selects the pairwise
@@ -1223,8 +1242,8 @@ def significant_pairs_text(
         raise ValueError(f"Unknown paired test {test!r}")
     runner = ttest_holm_pairwise if test == "ttest" else wilcoxon_holm_pairwise
     label = "paired t-test" if test == "ttest" else "Wilcoxon signed-rank"
-    tab = runner(matrix, higher_is_better=higher_is_better, alpha=alpha)
-    sig = tab[tab["significant"]].copy()
+    tab = results if results is not None else runner(matrix, higher_is_better=higher_is_better, alpha=alpha)
+    sig = tab[tab["p_holm"].le(alpha)]
     nm = _pretty_metric(metric_name) or "metric"
     lines = [f"Significant pairwise differences in {nm} "
              f"({label}, Holm-corrected, alpha = {alpha}):",
@@ -1387,7 +1406,7 @@ __all__ = [
     "control_apv_table", "pairwise_apv_table", "format_apv_table",
     "wilcoxon_holm_pairwise", "ttest_holm_pairwise", "significant_pairs_text",
     "statistical_report",
-    "win_loss_tie", "wlt_summary",
+    "win_loss_tie", "wlt_summary", "pairwise_win_percentages", "plot_win_percentage_matrix",
     "percent_of_max", "pama_fold_level", "fold_win_summary", "bayesian_signed_rank_posterior",
     "plot_cd_diagram", "plot_significance_matrix",
     "plot_win_loss_matrix", "plot_pama_bars",

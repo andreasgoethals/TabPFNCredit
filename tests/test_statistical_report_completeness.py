@@ -78,7 +78,7 @@ def test_rope_probabilities_are_real_numbers(synthetic, capsys):
 
 
 def test_control_block_is_printed_and_populated(synthetic, capsys):
-    """The champion notebooks promise 'control = TabPFN-3'; [9] must deliver it."""
+    """An explicit reference includes its adjusted comparisons in the report."""
     text = _report(synthetic, focus=synthetic[2], control="tabpfn_v3")
     capsys.readouterr()
     assert "[9]" in text, "control comparison missing"

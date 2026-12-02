@@ -116,6 +116,15 @@ def _report_calls(nb_path: Path) -> str:
 @pytest.mark.parametrize("nb_path", NOTEBOOKS, ids=lambda p: p.stem)
 def test_statistical_sections_pass_what_they_promise(nb_path: Path):
     src = _report_calls(nb_path)
+    if "st.bayesian_signed_rank_posterior" in src and "st.statistical_report" not in src:
+        notebook = json.loads(nb_path.read_text(encoding="utf-8"))
+        report = "".join(notebook["cells"][-1]["source"])
+        for side in ("left", "rope", "right"):
+            assert f'"P_{side}_is_max"' in report
+            assert f'"P_{side}"' in report
+        if "st.control_apv_table" in src:
+            assert "Bonferroni" in report and "ctrl" in report
+        return
     if "statistical_report" not in src:
         pytest.skip("no statistical report in this notebook")
 

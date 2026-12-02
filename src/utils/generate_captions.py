@@ -214,7 +214,9 @@ def latex_caption_block(stem: str, label_stem: Optional[str] = None) -> str:
             else:
                 caption += " The comparison includes learners with scores on all datasets."
         elif parts[1].endswith("_family"):
-            caption += " Champion-level comparison: one representative per model family."
+            caption += (" The foundation, boosting and deep representatives have the lowest median "
+                        "dataset rank in their respective families. The classical comparator is "
+                        "logistic regression for PD and linear regression for LGD.")
     caption = re.sub(r"(?<!\\)%", r"\\%", caption)
     return f"\\caption{{{caption}}}\n\\label{{fig:{_latex_label(label_stem or stem)}}}"
 
@@ -287,9 +289,10 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         "control": "Holm-adjusted p-values for rank comparisons with the selected foundation-model control. Each point represents one competing family representative. The dashed line marks 0.05.",
         "probability": "Bayesian signed-rank comparison of paired dataset scores. Each triangle compares the named methods using one difference per dataset. Its corners favour either method or a practical tie within 0.01 score units. Blue points show 4,000 sampled posterior draws. The percentages give the probability that a corner has the largest share, computed from all 50,000 draws. Dashed lines separate those regions. Thicker edge segments contain a larger fraction of all posterior draws.",
     }
+    stat_order = {"effects": 0, "omnibus": 2, "control": 4, "holm": 5, "probability": 7}
     R.append((
         r"^(pd|lgd)_stat_(effects|omnibus|holm|control|probability)$",
-        lambda g: ((S_STAT, list(stat_descriptions).index(g[1]), 0),
+        lambda g: ((S_STAT, stat_order[g[1]], 0),
                    f"{stat_descriptions[g[1]]} The outcome is {'AUC for default prediction' if g[0] == 'pd' else '$R^2$ for loss given default'}."),
     ))
     # ---- data exploration ----
@@ -656,7 +659,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
     R.append((
         r"^(pd|lgd)_pama$",
         lambda g: (
-            (S_STAT, 0, 0),
+            (S_STAT, 8, 0),
             _with_foundation_note(
                 f"Share of {TASK_NAME[g[0]]} dataset-folds on which each method attains the "
                 f"highest {PRIMARY_METRIC[g[0]]} (fold-level adaptation of PAMA). Labels give the share and number of winning folds. "
@@ -667,7 +670,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
     R.append((
         r"^(pd|lgd)_pama_min2wins$",
         lambda g: (
-            (S_STAT, 0, 1),
+            (S_STAT, 8, 1),
             _with_foundation_note(
                 f"Share of {TASK_NAME[g[0]]} dataset-folds with the highest {PRIMARY_METRIC[g[0]]} "
                 "among learners on the common panel (a fold-level adaptation of PAMA). Only methods with at least two winning "
@@ -678,7 +681,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
     R.append((
         rf"^(pd|lgd)_cd_({M})$",
         lambda g: (
-            (S_STAT, 1, _metric_rank(g[1])),
+            (S_STAT, 3, _metric_rank(g[1])),
             _with_foundation_note(
                 f"Mean method ranks by {METRIC_DISPLAY[g[1]]} across {TASK_NAME[g[0]]} datasets. "
                 "Lower ranks are better. Horizontal bars connect methods whose rank differences "
@@ -689,20 +692,24 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
     R.append((
         r"^(pd|lgd)_winloss$",
         lambda g: (
-            (S_STAT, 2, 0),
+            (S_STAT, 1, 0),
             _with_foundation_note(
-                f"Pairwise counts of {TASK_NAME[g[0]]} datasets on which the row method achieves "
-                f"a higher or lower {PRIMARY_METRIC[g[0]]} than the column method. Cell color represents wins minus losses."
+                f"Percentage of matched {TASK_NAME[g[0]]} datasets on which the row method achieves "
+                f"a strictly higher five-fold mean {PRIMARY_METRIC[g[0]]} than the column method. "
+                "Each dataset has equal weight. Ties count in the denominator and give neither method a win. "
+                "Cells show whole percentages on a red (0) to green (100) scale. The diagonal is blank."
             ),
         ),
     ))
     R.append((
         r"^(pd|lgd)_significance$",
         lambda g: (
-            (S_STAT, 3, 0),
+            (S_STAT, 6, 0),
             _with_foundation_note(
                 f"Pairwise comparison of method ranks by {PRIMARY_METRIC[g[0]]} across {TASK_NAME[g[0]]} datasets. "
-                r"Cells show Shaffer-adjusted \(p\)-values. The colour scale runs from green for small values through yellow at 0.05 to red for large values. Asterisks mark adjusted values at or below 0.05. Values below 0.001 are displayed as such."
+                r"Each cell gives the two-sided Shaffer-adjusted \(p\)-value for a difference in mean rank between the row and column methods. "
+                r"Bold values meet the 0.05 threshold before rounding. Green denotes small values, yellow marks 0.05 and red denotes large values. "
+                r"Values below 0.001 are shown as inequalities. The diagonal is blank."
             ),
         ),
     ))

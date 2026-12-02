@@ -1,16 +1,10 @@
-"""Tests for notebooks/CONFIG_NOTEBOOKS.yaml + its loader in experiment_plots.
-
-Pins the MECHANISM of the notebook-level method filters, not the current
-list contents (both lists are meant to be edited freely): the shipped YAML
-parses with both sections, the loader helpers return string lists, the
-champion lists are non-empty and never contain an excluded method, and the
-first champion -- which the champion-stat notebooks use as their control --
-is a foundation model.
-"""
+"""Notebook exclusions and data-driven family representatives."""
 
 from __future__ import annotations
 
-from src.methods.method_names import FOUNDATION, method_class
+import pandas as pd
+
+from src.visualizations import experiment_plots
 from src.visualizations.experiment_plots import (
     _notebook_config_path,
     _notebook_method_filters,
@@ -24,7 +18,7 @@ class TestNotebookConfig:
     def test_config_file_exists_and_parses(self):
         assert _notebook_config_path().exists()
         cfg = _notebook_method_filters()
-        assert set(cfg) >= {"exclude", "champions"}
+        assert set(cfg["exclude"]) >= {"pd", "lgd"}
 
     def test_exclude_lists_are_string_lists(self):
         for task in ("pd", "lgd"):
@@ -32,17 +26,20 @@ class TestNotebookConfig:
             assert isinstance(excl, list)
             assert all(isinstance(m, str) for m in excl)
 
-    def test_champion_lists(self):
-        for task in ("pd", "lgd"):
-            champs = champion_methods(task)
-            # The champion-stat notebooks break on an empty inclusion list.
-            assert champs, f"{task} champions must not be empty"
-            # Experiment1.3/1.6 take the FIRST entry as the Bonferroni-Dunn
-            # control and refuse to run unless it is a foundation model, so the
-            # contract is on the position, not on one particular checkpoint.
-            assert method_class(champs[0]) == FOUNDATION, champs[0]
-            # champion_methods applies the exclude list on top.
-            assert not set(champs) & set(excluded_methods(task))
+    def test_champion_lists(self, monkeypatch):
+        scores = pd.DataFrame({
+            "causilo": [9, 9, 9, 0, 0], "tabpfn_v3_5": [8] * 5,
+            "tabicl": [12, 12, 12, 12, None], "tabfm": [11] * 5,
+            "catboost": [6] * 5, "lightgbm": [6, 6, 6, 7, 7],
+            "mlp": [4] * 5, "t2gformer": [4] * 5, "knn": [10] * 5,
+        })
+        for task, baseline in (("pd", "LogReg"), ("lgd", "LinearRegression")):
+            monkeypatch.setattr(experiment_plots, "excluded_methods", lambda _, b=baseline: ["tabfm", b])
+            expected = ["causilo", "lightgbm", "mlp", baseline]
+            panel = scores.assign(**{baseline: 1})
+            assert champion_methods(task, panel) == expected
+            assert champion_methods(task, panel.iloc[::-1, ::-1]) == expected
+            assert champion_methods(task, pd.DataFrame()) == [baseline]
 
     def test_unknown_task_is_empty(self):
         assert excluded_methods("nope") == []

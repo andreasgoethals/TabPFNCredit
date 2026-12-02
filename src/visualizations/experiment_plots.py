@@ -49,6 +49,8 @@ from src.methods.method_names import (
     display_name as _display_name,
     method_class as _method_class,
     method_class_color as _method_class_color,
+    BOOSTING,
+    DEEP,
     FOUNDATION,
     METHOD_DISPLAY_NAMES,
     METHOD_CLASS_COLORS,
@@ -711,10 +713,8 @@ _SUMMARIZED_THIS_SESSION: set = set()
 #  Notebook-level method filters -- notebooks/CONFIG_NOTEBOOKS.yaml
 # ---------------------------------------------------------------------------
 # One flat exclusion list per task hides methods from EVERY analysis notebook
-# except Experiment 0's pilot (enforced inside load_summary, the single door
-# all notebooks load their data through); a champions inclusion list feeds the
-# two champion-level statistical notebooks. Display-only: nothing here changes
-# what the experiments run or what is stored on disk.
+# except Experiment 0's pilot. Family comparisons retain their fixed classical
+# reference and select the other representatives from the observed scores.
 
 def _notebook_config_path() -> Path:
     from src.utils.paths import PROJECT_ROOT
@@ -737,12 +737,39 @@ def excluded_methods(task: str) -> List[str]:
     return [str(m) for m in (block.get(task.lower()) or [])]
 
 
-def champion_methods(task: str) -> List[str]:
-    """The champion-level notebooks' inclusion list (``champions.<task>``),
-    minus anything in the task's ``exclude`` list."""
-    block = _notebook_method_filters().get("champions") or {}
-    hidden = set(excluded_methods(task))
-    return [str(m) for m in (block.get(task.lower()) or []) if str(m) not in hidden]
+def champion_methods(task: str, scores: pd.DataFrame | None = None) -> list[str]:
+    """Select family representatives from dataset-level AUC (PD) or R² (LGD).
+
+    Rank all eligible methods together within each dataset. Select the lowest
+    median rank in each family, breaking ties by mean rank and then registry
+    name. Logistic or linear regression always occupies the classical slot.
+    """
+    task = task.lower()
+    if task not in ("pd", "lgd"):
+        return []
+    baseline = "LogReg" if task == "pd" else "LinearRegression"
+    if scores is None:
+        from src.utils.result_summary import dataset_fold_means
+
+        metric = "metric.AUC" if task == "pd" else "metric.R2"
+        try:
+            folds = load_summary(notebook_summary_dir("experiment1"), experiment="experiment1",
+                                 task=task, aggregated=False, keep_methods=(baseline,))
+        except FileNotFoundError:
+            return [baseline]
+        scores = dataset_fold_means(folds, [metric])[metric].unstack("method")
+    hidden = set(excluded_methods(task)) - {baseline}
+    complete = scores.drop(columns=list(hidden), errors="ignore").replace([np.inf, -np.inf], np.nan)
+    complete = complete.dropna(axis="columns")
+    if complete.empty:
+        return [baseline]
+    ranks = complete.rank(axis="columns", ascending=False, method="average")
+    ranking = pd.DataFrame({"median": ranks.median(), "mean": ranks.mean(), "key": ranks.columns})
+    ranking = ranking.sort_values(["median", "mean", "key"])
+    winners = {}
+    for method in ranking.index:
+        winners.setdefault(_method_class(method), method)
+    return [winners[family] for family in (FOUNDATION, BOOSTING, DEEP) if family in winners] + [baseline]
 
 
 def load_summary(
@@ -753,6 +780,7 @@ def load_summary(
     aggregated: bool = True,
     hpo_mode: Optional[str] = "default",
     auto_summarize: bool = True,
+    keep_methods: Sequence[str] = (),
 ) -> pd.DataFrame:
     """Load ONE experiment's summary CSV produced by ``summarize_to_csv``.
 
@@ -761,7 +789,8 @@ def load_summary(
     selecting by experiment here is what keeps Experiment 2's notebook from
     silently plotting Experiment 0's numbers. ``task`` is "pd" or "lgd".
     The default selects the benchmark fit for each experiment. Explicit modes
-    remain available for reading historical summaries.
+    remain available for reading historical summaries. A notebook can retain a
+    fixed comparator from its task's global exclusions with ``keep_methods``.
 
     If the summary CSV is absent and ``auto_summarize`` is set (the default),
     the per-fold + per-method CSVs are built on the fly from the result files
@@ -840,7 +869,7 @@ def load_summary(
     # must show everything that ran. The print keeps the omission visible in
     # the notebook output (and thus in output/All_Results.md).
     if exp != "experiment0" and "method" in df.columns:
-        dropped = sorted(set(df["method"].astype(str)) & set(excluded_methods(task)))
+        dropped = sorted((set(df["method"].astype(str)) & set(excluded_methods(task))) - set(keep_methods))
         if dropped:
             df = df[~df["method"].astype(str).isin(dropped)]
             print(f"[CONFIG_NOTEBOOKS.yaml] excluded from this analysis: {', '.join(dropped)}")

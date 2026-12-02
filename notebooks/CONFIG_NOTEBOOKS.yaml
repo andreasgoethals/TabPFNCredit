@@ -1,39 +1,7 @@
-# ============================================================
-# CONFIG_NOTEBOOKS.yaml -- analysis-notebook method filters
-# ============================================================
-# Controls which methods' RESULTS the analysis notebooks show. This file only
-# affects the notebooks (figures, statistics, printed summaries) -- it never
-# changes what the experiments RUN (that is config/experiment*/methods.yaml)
-# and it never deletes anything from disk.
-#
-# exclude   -- methods DROPPED from every analysis notebook EXCEPT Experiment0
-#              (the pilot notebook always shows everything that ran). One flat
-#              list per task -- no per-method true/false dials. A method listed
-#              here may well have results on disk; the notebooks simply skip
-#              those rows. Applied centrally in
-#              src/visualizations/experiment_plots.py::load_summary, so every
-#              notebook picks it up automatically.
-# champions -- the methods the champion-level statistical notebooks
-#              (Experiment1.3-PD-FamilyStat / Experiment1.6-LGD-FamilyStat)
-#              INCLUDE: one representative per model family. The inverse of
-#              `exclude` -- everything NOT listed stays out of those two
-#              notebooks. The `exclude` list still applies on top (an excluded
-#              method cannot be a champion).
-#
-# Method names are TALENT's canonical keys, exactly as in methods.yaml.
-
+# Methods hidden from the analysis notebooks, except for the Experiment 0 pilot.
+# Family comparisons always retain logistic regression for PD and linear
+# regression for LGD. The other representatives are selected from the results
+# by median within-dataset rank. Use TALENT registry names here.
 exclude:
-  pd: [tabfm]                # e.g. [tabfm] to hide a method from every PD analysis notebook
+  pd: [tabfm]
   lgd: [tabfm]
-
-champions:
-  pd:
-    - tabpfn_v3_5       # control: replace this first entry to compare a different TFM
-    - catboost          # gradient-boosting champion
-    - t2gformer         # deep-tabular champion
-    - LogReg            # classical champion
-  lgd:
-    - tabpfn_v3_5       # control: replace this first entry to compare a different TFM
-    - catboost          # gradient-boosting champion
-    - realmlp              # deep-tabular champion
-    - LinearRegression  # classical champion

@@ -14,7 +14,9 @@ The accompanying paper compares **33 classifiers on 14 PD datasets** and **27 re
 | What happens when a lender has less historical data? | **2. Data scarcity** compares selected models at common dataset sizes. Each size is set before splitting the data into folds. | [PD learning curves](notebooks/Experiment2.1-PD.ipynb) · [LGD learning curves](notebooks/Experiment2.2-LGD.ipynb) |
 | How does performance change as defaults become rare? | **3. Class imbalance** progressively reduces the minority fraction on eligible PD datasets. Both training and evaluation use the resulting prevalence. The analysis includes average precision adjusted for that prevalence. | [Low-default portfolios](notebooks/Experiment3.ipynb) |
 
-The statistical notebooks compare methods across datasets and examine selected representatives of each model family. The data exploration notebook describes the portfolios. Experiment 0 is the pilot for checking the execution pipeline. [All notebooks](notebooks/)
+The statistical notebooks report paired dataset differences, win percentages and multiplicity-adjusted comparisons of mean ranks. The data exploration notebook describes the datasets. Experiment 0 is the pilot for checking the execution pipeline. [All notebooks](notebooks/)
+
+The family notebooks rank methods within each dataset by AUC for PD and R² for LGD. Within foundation models, gradient boosting and deep tabular networks, the lowest median rank determines the representative. Ties use mean rank, then the method’s registry name. Selection uses methods with all five folds on every dataset for that task. Logistic regression (PD) and linear regression (LGD) are fixed comparators. [Notebook exclusions](notebooks/CONFIG_NOTEBOOKS.yaml)
 
 ### Data availability
 
