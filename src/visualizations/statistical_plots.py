@@ -44,28 +44,27 @@ def paired_differences(scores, reference, metric, task, folder):
 
 
 def p_values(values, title, stem, folder, *, one_row=False):
-    """Plot unrounded probabilities on a log scale, with the testing threshold."""
+    """Show omnibus p-values in a compact strip or individual comparisons on a log scale."""
     values = pd.Series(values, dtype=float).dropna()
     if values.empty:
         return
     floor = min(.001, max(1e-300, values[values > 0].min())) if (values > 0).any() else 1e-16
     if one_row:
-        fig, ax = plt.subplots(figsize=(8, 3.2), layout="constrained")
-        x = np.arange(len(values))
-        plotted = values.clip(lower=floor)
-        ax.scatter(x, plotted, s=54, color="#24718b", zorder=3)
-        for pos, value, shown in zip(x, values, plotted):
-            ax.annotate(f"{value:.2g}" if value else "below numerical precision",
-                        (pos, shown), xytext=(0, 7), textcoords="offset points", ha="center",
-                        va="bottom", fontsize=9)
-        ax.axhline(.05, color=".40", linestyle="--", linewidth=1)
-        ax.set_yscale("log")
-        ax.set_ylim(min(float(plotted.min()), .05) / 5, max(1, float(plotted.max()) * 4))
-        ax.set_xlim(-.48, len(values) - .52)
-        ax.set_xticks(x, values.index)
-        ax.set_ylabel("p-value (log scale)")
-        ax.set_title(title + "\nDashed line marks p = 0.05", fontsize=13, fontweight="bold")
-        ax.grid(axis="x", visible=False)
+        from matplotlib.patches import Rectangle
+
+        fig, ax = plt.subplots(figsize=(8, 1.35), layout="constrained")
+        ax.set(xlim=(0, len(values)), ylim=(0, 1))
+        ax.axis("off")
+        for i, (name, value) in enumerate(values.items()):
+            significant = value <= .05
+            ax.add_patch(Rectangle((i+.025, .06), .95, .76,
+                                   facecolor="#e2eef3" if significant else "#f2f3f4",
+                                   edgecolor="none"))
+            ax.text(i+.5, .61, name, ha="center", va="center", fontsize=9.5)
+            shown = f"{value:.2g}" if value else "< machine precision"
+            ax.text(i+.5, .29, shown, ha="center", va="center", fontsize=12,
+                    fontweight="bold", color="#174e66" if significant else "#414b50")
+        ax.set_title(title + " · p-values", fontsize=12, fontweight="bold", loc="left")
         return _save(fig, folder, stem)
     fig, ax = plt.subplots(figsize=(9, max(3.2, .5 * len(values) + 2)), layout="constrained")
     for y, value in enumerate(values):
@@ -103,8 +102,8 @@ def holm_comparisons(tables, task, metric, folder):
 
 
 def probability_regions(rows, task, metric, folder, *, samples=None):
-    """Probability simplex for each signed-rank comparison, with a common density scale."""
-    from matplotlib.colors import LogNorm
+    """Draw signed-rank posteriors on the probability simplex, including mass on its edges."""
+    from matplotlib.collections import LineCollection
     from matplotlib.patches import Polygon
 
     if not rows:
@@ -112,48 +111,61 @@ def probability_regions(rows, task, metric, folder, *, samples=None):
     h = np.sqrt(3) / 2
     vertices = np.array([[0, 0], [.5, h], [1, 0]])
     centre = vertices.mean(axis=0)
+    mid = (vertices + np.roll(vertices, -1, axis=0)) / 2
     ncols = min(3, len(rows))
     nrows = int(np.ceil(len(rows) / ncols))
     fig, axes = plt.subplots(nrows, ncols, squeeze=False, layout="constrained",
-                             figsize=(3.25 * ncols + .55, 2.85 * nrows + 1.16))
+                             figsize=(3.45*ncols, 2.85*nrows + .75))
     samples = samples or {}
-    norm = LogNorm(1, max(2, max((len(draws) for draws in samples.values()), default=0)))
     foundation_names = {name for method, name in METHOD_DISPLAY_NAMES.items()
                         if method_class(method) == FOUNDATION}
-    density = None
     for ax, (pair, result) in zip(axes.flat, rows.items()):
         first, second = pair.split(" vs ", 1)
-        means = np.array([result["P_right"], result["P_rope"], result["P_left"]])
-        outline = Polygon(vertices, closed=True, facecolor="#f4f7f8", edgecolor="#486574", lw=1.1)
-        ax.add_patch(outline)
+        for j, fill in enumerate(("#edf3f7", "#f7f4e9", "#eff5f0")):
+            ax.add_patch(Polygon([vertices[j], mid[j], centre, mid[j-1]],
+                                 facecolor=fill, edgecolor="none"))
+        for middle in mid:
+            ax.plot([centre[0], middle[0]], [centre[1], middle[1]], "--",
+                    color="#82929d", lw=.65)
+        ax.add_patch(Polygon(vertices, fill=False, edgecolor="#586b76", lw=1))
         if pair in samples:
-            xy = samples[pair] @ vertices
-            density = ax.hexbin(xy[:, 0], xy[:, 1], gridsize=37, extent=(0, 1, 0, h),
-                                mincnt=1, cmap="Blues", norm=norm, linewidths=0, zorder=2)
-            density.set_clip_path(outline)
-        for midpoint in (vertices + np.roll(vertices, 1, axis=0)) / 2:
-            ax.plot([centre[0], midpoint[0]], [centre[1], midpoint[1]], "--",
-                    color="#82929d", lw=.7, zorder=3)
-        ax.scatter(*(means @ vertices), marker="D", s=38, facecolor="white", edgecolor="#172d40",
-                   linewidth=1.15, zorder=4, clip_on=False)
-        for x, name, share, align in ((0, first, means[0], "left"), (1, second, means[2], "right")):
-            ax.text(x, -.045, name, va="top", ha=align, fontsize=9,
+            draw = samples[pair]
+            positions = np.linspace(0, len(draw)-1, min(len(draw), 4000), dtype=int)
+            xy = draw[positions] @ vertices
+            ax.scatter(xy[:, 0], xy[:, 1], s=3, color="#126187", alpha=.13,
+                       edgecolors="none", rasterized=True, zorder=3)
+            # Draws on an edge have an exactly zero third component. Use the same
+            # line-width scale across panels so concentrated draws stay visible.
+            steps = np.linspace(0, 1, 21)
+            for outside in range(3):
+                start, end = (outside + 1) % 3, (outside + 2) % 3
+                on_edge = np.isclose(draw[:, outside], 0, atol=1e-14, rtol=0)
+                if not on_edge.any():
+                    continue
+                bins = np.histogram(np.clip(draw[on_edge, end], 0, 1), bins=steps)[0]
+                coords = vertices[start] + steps[:, None] * (vertices[end] - vertices[start])
+                segments = np.stack((coords[:-1], coords[1:]), axis=1)
+                ax.add_collection(LineCollection(segments[bins > 0], color="#126187",
+                                  linewidths=14 * np.sqrt(bins[bins > 0] / len(draw)), zorder=4))
+        for j, (name, key) in enumerate(((first, "P_right_is_max"),
+                                         (f"Practical tie (±{result['rope']:g})", "P_rope_is_max"),
+                                         (second, "P_left_is_max"))):
+            x, y = vertices[j]
+            above = j == 1
+            align = ("left", "center", "right")[j]
+            probability = result[key]
+            label = (f"{probability:.1%}" if probability in (0, 1) or .001 <= probability <= .999
+                     else "<0.1%" if probability < .001 else ">99.9%")
+            ax.text(x, y + (.045 if above else -.052),
+                    f"{name}\n{label}", va="bottom" if above else "top",
+                    ha=align, fontsize=9, linespacing=1.2,
                     color="crimson" if name in foundation_names else "#243544",
                     fontweight="bold" if name in foundation_names else "normal")
-            ax.text(x, -.12, f"{share:.1%}", va="top", ha=align, fontsize=9)
-        ax.text(.5, h+.035, f"Practical tie (±{result['rope']:g})\n{means[1]:.1%}", va="bottom",
-                ha="center", fontsize=9)
-        ax.set(xlim=(-.045, 1.045), ylim=(-.20, h+.16), aspect="equal")
+        ax.set(xlim=(-.045, 1.045), ylim=(-.22, h+.21), aspect="equal")
         ax.axis("off")
     for ax in list(axes.flat)[len(rows):]:
         ax.set_visible(False)
+    fig.supxlabel("Thicker edge segments contain more posterior draws.", fontsize=9, color="#344c5b")
     fig.suptitle(f"{task} · Bayesian signed-rank comparisons of {_pretty_metric(metric)}",
-                 fontweight="bold", fontsize=15)
-    mean_key = Line2D([], [], marker="D", ls="", mfc="white", mec="#172d40", ms=6)
-    fig.legend([mean_key], ["Posterior mean"], loc="outside lower center", frameon=False, fontsize=9)
-    if density is not None:
-        cb = fig.colorbar(density, ax=list(axes.flat[:len(rows)]), location="bottom",
-                          shrink=.47, aspect=40, pad=.025)
-        cb.set_label("Posterior draws per bin (log scale)", fontsize=9)
-        cb.ax.tick_params(labelsize=8)
+                 fontweight="bold", fontsize=14)
     return _save(fig, folder, f"{task.lower()}_stat_probability")

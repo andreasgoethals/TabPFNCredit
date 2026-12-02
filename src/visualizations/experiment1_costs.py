@@ -131,10 +131,10 @@ def inference_cost_heatmap(panel, task_name, out_dir):
 
 #: One colour per cost stage, reused by every cost figure in the project.
 PHASE_COLORS = {
-    "hpo_time": "#78558e",
-    "fit_time": "#247785",
-    "predict_time": "#c47733",
-    "total": "#293b50",
+    "hpo_time": "#E69F00",
+    "fit_time": "#0072B2",
+    "predict_time": "#009E73",
+    "total": "#343C46",
 }
 PHASE_LABELS = {
     "hpo_time": "Hyperparameter search",

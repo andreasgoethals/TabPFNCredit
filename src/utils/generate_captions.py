@@ -254,20 +254,17 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: ((S_PERDS, -1, 0), f"Mean held-out {METRIC_DISPLAY[g[2]]} by "
                    + ("dataset size before splitting (linear row scale)" if g[1] == "row_limit"
                       else "minority-class proportion")
-                   + f" for {TASK_NAME[g[0]]}. Each panel is one dataset. Lines join observed "
-                   "fold means for the same method. All panels use the same axes."),
+                   + f" for {TASK_NAME[g[0]]}. Each panel is one dataset. Endpoints show observed fold means. Dense lines average "
+                   "interior settings within up to 24 equal-width intervals. Panels share the horizontal scale. The vertical scale follows each dataset."),
     ))
     R.append((
         r"^(pd|lgd)_(heatmap|bar_mean)_normalized_(auc|r2)$",
         lambda g: ((S_MATRIX, _metric_rank(g[2]), 2 if g[1] == "heatmap" else 3),
                    f"Normalized {METRIC_DISPLAY[g[2]]} on {TASK_NAME[g[0]]} datasets. "
-                   "TabArena's dataset score rescales five-fold means relative to the best and "
-                   "median method on each dataset. One denotes a dataset best. Values below the median "
-                   "normally score zero, with the denominator floored at 0.00001. "
-                   + ("Each cell shows one method on one dataset. Grey cells lack five observed folds."
+                   "Five-fold means are scaled between the worst (0) and best (1) on each dataset. "
+                   + ("Each cell shows one method on one dataset. Blank cells lack five valid folds or a defined score range."
                       if g[1] == "heatmap" else
-                      "Bars show the mean across a method's observed datasets. Whiskers span the "
-                      "25th and 75th percentiles of its dataset scores. Fill indicates model family.")),
+                      "Bars average the available datasets equally. Open diamonds mark the mean. Whiskers span the minimum and maximum. Fill indicates model family.")),
     ))
     R.append((
         r"^pd_prevalence_endpoints_auc$",
@@ -277,10 +274,10 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
     ))
     stat_descriptions = {
         "effects": "Signed score differences from the named reference. Each coloured point compares the two methods on one dataset. Colour identifies the family in the legend. Diamonds mark median differences. Positive values favour the method on the vertical axis.",
-        "omnibus": "Omnibus tests of equal model performance across the shared dataset panel. Points are unrounded p-values. The dashed line marks 0.05. The Iman–Davenport result is the F approximation to Friedman’s statistic.",
+        "omnibus": "Omnibus tests of equal model performance across the shared dataset panel. Each tile gives a p-value. Blue shading identifies p ≤ 0.05. The Iman–Davenport result is the F approximation to Friedman’s statistic.",
         "holm": "Number of method pairs reaching the 5% threshold before and after Holm adjustment. The primary signed-rank comparison and the paired t-test sensitivity use paired dataset scores. Holm is applied separately to each family of all pairwise tests.",
         "control": "Holm-adjusted p-values for rank comparisons with the selected foundation-model control. Each point represents one competing family representative. The dashed line marks 0.05.",
-        "probability": "Bayesian signed-rank comparison of paired dataset scores. Each triangle represents one method pair. The lower corners favour the named methods and the upper corner denotes practical equivalence within 0.01 score units. Colour shows posterior draws per bin on a logarithmic scale. The diamond and corner percentages summarize the mean signed-rank mass of pair-averaged dataset differences. Dashed boundaries separate regions with different largest shares.",
+        "probability": "Bayesian signed-rank comparison of paired dataset scores. Each triangle compares the named methods using one difference per dataset. Its corners favour either method or a practical tie within 0.01 score units. Blue points show 4,000 sampled posterior draws. The percentages give the probability that a corner has the largest share, computed from all 50,000 draws. Dashed lines separate those regions. Thicker edge segments contain a larger fraction of all posterior draws.",
     }
     R.append((
         r"^(pd|lgd)_stat_(effects|omnibus|holm|control|probability)$",
@@ -352,7 +349,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
             (S_MATRIX, _metric_rank(g[1]), _VIEW["bar_mean"]),
             _with_foundation_note(
                 f"Mean {METRIC_DISPLAY[g[1]]} for each method on {TASK_NAME[g[0]]} datasets. "
-                "Bars are ordered best to worst. Whiskers run from the 25th to the 75th percentile of the dataset means. Bar fill identifies the model class."
+                "Bars are ordered best to worst. Open diamonds mark the bar means. Whiskers span the lowest and highest observed dataset means. Bar fill identifies the model class."
             ),
         ),
     ))
@@ -372,7 +369,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
             (S_MATRIX, _metric_rank(g[1]), _VIEW["rank_matrix"]),
             _with_foundation_note(
                 f"Within-dataset method ranks by {METRIC_DISPLAY[g[1]]} for {TASK_NAME[g[0]]}. "
-                "Lower ranks are better; columns follow average rank across datasets."
+                "Rank 1 is best. Ties share the average of their positions. Columns follow mean rank across datasets."
             ),
         ),
     ))
@@ -382,7 +379,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
             (S_MATRIX, _metric_rank(g[1]), _VIEW["ranking"]),
             _with_foundation_note(
                 f"Mean rank of each method across {TASK_NAME[g[0]]} datasets, based on {METRIC_DISPLAY[g[1]]}. "
-                "Lower ranks are better. Bar height gives the mean of the available within-dataset ranks, with tied methods sharing the average position. Fill identifies model family."
+                "Lower ranks are better. Bar height gives the mean of the available within-dataset ranks, with tied methods sharing the average position. Open diamonds mark the mean. Whiskers show the best and worst observed positions. Fill identifies model family."
             ),
         ),
     ))
@@ -468,12 +465,13 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_COSTQ, _metric_rank(g[2]), int(bool(g[1]))),
             f"Measured compute and {'normalized ' if g[1] else ''}{METRIC_DISPLAY[g[2]]} on "
-            f"{TASK_NAME[g[0]]} datasets shared by all timed methods. Top and bottom panels summarize "
-            "the mean and median respectively. The horizontal axis summarizes fold-level sums of "
-            "search, fit or setup, and test prediction. The vertical axis summarizes per-dataset scores. "
+            f"{TASK_NAME[g[0]]} datasets shared by all timed methods. The upper panel uses the total seconds to search, fit or set up context, and predict in one fold. "
+            "The lower panel uses prediction seconds per 1,000 test rows. Both take median times across folds "
+            "within each dataset and then across datasets. Quality is the equally weighted mean dataset score. "
             + ("Normalization uses all methods with five folds on each dataset. " if g[1] else "")
-            + "The dashed frontier identifies the best score attainable at each observed time budget. "
-            "Each point carries its method name. Red stars denote foundation models on H100 and blue circles denote CPU baselines. Rings mark all efficient choices, including ties at identical costs and scores.",
+            + "Red stars denote foundation models on H100, and blue circles denote CPU baselines. "
+            "The green staircase, rings and names identify methods with no faster, equally accurate alternative "
+            "and no more accurate alternative at the same or lower cost.",
         ),
     ))
 
@@ -634,7 +632,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_PERDS, 0, _dataset_sort_key(g[1])),
             f"{METRIC_DISPLAY[g[2]]} for each method as the number of observations from {_dataset(g[1])} "
-            f"changes in the {TASK_NAME[g[0]]} benchmark. Each marker gives the mean fold score. The row budget applies before the data are split.",
+            f"changes in the {TASK_NAME[g[0]]} benchmark. Endpoint markers give the observed mean fold score. Dense lines average interior settings within up to 24 equal-width row intervals. The row budget applies before splitting.",
         ),
     ))
     R.append((
@@ -642,7 +640,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         lambda g: (
             (S_PERDS, 1, _dataset_sort_key(g[1])),
             f"{METRIC_DISPLAY[g[2]]} for each method as the minority-class fraction in {_dataset(g[1])} "
-            "varies. Each marker gives the mean fold score. The fraction is set before cross-validation.",
+            "varies. Endpoint markers give the observed mean fold score. Dense lines average interior settings within up to 24 equal-width intervals. The fraction is set before cross-validation.",
         ),
     ))
 

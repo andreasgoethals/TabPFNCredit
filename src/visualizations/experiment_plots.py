@@ -623,9 +623,9 @@ def _method_bar(
     value_fmt: Optional[str] = None,
     figsize: Optional[Tuple[float, float]] = None,
     y_floor: Optional[float] = None,
-    quartiles: Optional[pd.DataFrame] = None,
+    ranges: Optional[pd.DataFrame] = None,
 ) -> Optional[Path]:
-    """Draw method estimates with optional empirical quartiles across datasets."""
+    """Draw method estimates and the observed minimum and maximum across datasets."""
     names = list(series.index)
     n = len(names)
     vals = series.to_numpy(dtype=float)
@@ -637,23 +637,30 @@ def _method_bar(
         color=method_class_colors(names), edgecolor="black", linewidth=EDGE_LW,
     )
     tops = vals.copy()
-    if quartiles is not None:
-        bounds = quartiles.reindex(names)
-        low, high = bounds[0.25].to_numpy(), bounds[0.75].to_numpy()
-        ax.vlines(range(n), low, high, color="#263746", lw=1.5, zorder=4)
-        for end in (low, high):
-            ax.scatter(range(n), end, marker="_", color="#263746", s=38, zorder=4)
+    if ranges is not None:
+        bounds = ranges.reindex(names)
+        low, high = bounds["min"].to_numpy(), bounds["max"].to_numpy()
+        positions = np.arange(n)
+        ax.vlines(positions, low, high, color="#273744", lw=1.15, zorder=4)
+        ax.hlines(high, positions - .12, positions + .12, color="#273744", lw=1.15, zorder=4)
+        spans = low < high
+        ax.hlines(low[spans], positions[spans] - .12, positions[spans] + .12,
+                  color="#273744", lw=1.15, zorder=4)
         tops = np.fmax(vals, high)
         if y_floor is not None and np.isfinite(low).any():
             y_floor = min(y_floor, np.nanmin(low), np.nanmin(vals))
     if value_fmt is None:
         vmax = float(np.nanmax(np.abs(vals))) if n else 0.0
         value_fmt = "{:.3f}" if vmax < 10 else "{:.1f}"
-    # Rotating the labels leaves room for a taller neighbouring bar.
-    for i, (value, top) in enumerate(zip(vals, tops)):
-        ax.annotate(value_fmt.format(value), (i, top), xytext=(0, 4), textcoords="offset points",
-                    ha="center", va="bottom", fontsize=VALUE_FS, fontweight="bold", rotation=45)
-    head = 0.22
+    if ranges is not None:
+        ax.scatter(np.arange(n), vals, marker="D", s=18, facecolor="white",
+                   edgecolor="#273744", linewidth=.8, zorder=5)
+    for i, value in enumerate(vals):
+        x = i + .23 if ranges is not None else i
+        ax.annotate(value_fmt.format(value), (x, value), xytext=(0, 4), textcoords="offset points",
+                    ha="center", va="bottom", fontsize=VALUE_FS, fontweight="bold",
+                    rotation=90 if ranges is not None else 45, zorder=6)
+    head = .13 if ranges is not None else .22
     if y_floor is not None:
         top = float(np.nanmax(tops)) if n else y_floor + 1.0
         span = max(top - y_floor, 1e-9)
@@ -1805,29 +1812,36 @@ def method_ranking_bars(
     out_dir: Optional[Path] = None,
 ) -> Optional[Path]:
     """Mean of the per-dataset ranks, ordered from the best observed rank."""
-    ranks = _rank_pivot(df, metric, higher_is_better).mean().dropna().sort_values(kind="stable")
+    by_dataset = _rank_pivot(df, metric, higher_is_better)
+    ranks = by_dataset.mean().dropna().sort_values(kind="stable")
     if ranks.empty:
         return None
     return _method_bar(
-        ranks, title=f"{task_name} · Mean rank by {_pretty_metric(metric)} across datasets",
+        ranks, title=f"{task_name} · Mean rank by {_pretty_metric(metric)}\nDiamond: mean rank · Whiskers: best to worst observed rank",
         ylabel="Mean within-dataset rank (1 = best)", value_fmt="{:.2f}", y_floor=0,
+        ranges=by_dataset.agg(["min", "max"]).T,
         stem=f"{task_name.lower()}_ranking_{metric.lower()}", out_dir=out_dir, figsize=figsize,
     )
 
 
 def normalized_dataset_scores(df, metric, *, expected_folds=5):
-    """TabArena leaderboard normalization of fold-averaged AUC or R² by dataset."""
+    """Min–max scale complete dataset scores. A dataset with no spread contributes no score."""
     if metric not in {"AUC", "R2"}:
         raise ValueError("Normalized scores are defined here for AUC and R2.")
     col = _resolve_mean_column(df, metric)
-    scores = df.dropna(subset=[col]).groupby(["dataset", "method"])[col].mean()
-    if "fold_id" in df and expected_folds is not None:
-        folds = df.dropna(subset=[col]).groupby(["dataset", "method"]).fold_id.nunique()
-        scores = scores.where(folds.eq(expected_folds))
-    error = 1 - scores.unstack()
-    best = error.min(axis=1)
-    spread = (error.median(axis=1) - best).clip(lower=1e-5)
-    return 1 - error.sub(best, axis="index").div(spread, axis="index").clip(0, 1)
+    if "fold_id" in df:
+        from src.utils.result_summary import dataset_fold_means
+
+        scores = dataset_fold_means(df, [col], expected_folds=expected_folds)[col]
+    else:
+        valid = df.loc[np.isfinite(df[col])]
+        if expected_folds is not None and "n_folds" in valid:
+            valid = valid[valid.n_folds.eq(expected_folds)]
+        scores = valid.groupby(["dataset", "method"])[col].mean()
+    scores = scores.unstack()
+    worst = scores.min(axis=1)
+    span = scores.max(axis=1) - worst
+    return scores.sub(worst, axis="index").div(span.where(span.gt(0)), axis="index")
 
 
 def normalized_score_plot(scores, metric, *, task_name, out_dir):
@@ -2259,8 +2273,21 @@ def imbalance_curve_moving_average_with_dots(
     )
 
 
+def _dataset_curve_points(scores, max_intervals=24):
+    """Keep both observed endpoints; average dense interiors over equal-width x intervals."""
+    scores = scores.dropna().sort_index()
+    if len(scores) <= max_intervals + 2:
+        return scores
+    interior = scores.iloc[1:-1]
+    x = interior.index.to_numpy(dtype=float)
+    edges = np.linspace(scores.index[0], scores.index[-1], max_intervals + 1)
+    bins = np.searchsorted(edges[1:-1], x, side="right")
+    points = pd.DataFrame({"x": x, "y": interior.to_numpy()}).groupby(bins).mean()
+    return pd.concat([scores.iloc[:1], points.set_index("x").y, scores.iloc[-1:]])
+
+
 def sweep_dataset_grid(df, metric, *, sweep_axis, task_name, out_dir):
-    """Use one panel per dataset and common scales to compare the observed sweeps."""
+    """Use one panel per dataset with a shared horizontal scale to compare the observed sweeps."""
     from matplotlib.ticker import MaxNLocator, PercentFormatter, StrMethodFormatter
 
     col = _resolve_mean_column(df, metric)
@@ -2273,14 +2300,16 @@ def sweep_dataset_grid(df, metric, *, sweep_axis, task_name, out_dir):
     ncols = 2 if len(datasets) == 4 else min(3, len(datasets))
     nrows = math.ceil(len(datasets) / ncols)
     fig, grid = plt.subplots(nrows, ncols, figsize=(4.2*ncols + .8, 2.45*nrows + 1.5),
-                             sharex=True, sharey=True, squeeze=False, layout="constrained")
+                             sharex=True, sharey=False, squeeze=False, layout="constrained")
     handles = {}
     for ax, dataset in zip(grid.flat, datasets):
         scores = sub.loc[sub.dataset.eq(dataset)].groupby(["method", "sweep_value"])[col].mean()
         for method in methods:
             if method in scores.index.get_level_values("method"):
-                line, = ax.plot(scores[method], color=colours[method], ls="-",
-                                marker="o", ms=1.25, markeredgewidth=0, lw=.65, label=_display_name(method))
+                curve = _dataset_curve_points(scores[method])
+                line, = ax.plot(curve.index, curve.values, color=colours[method], ls="-",
+                                marker="o", markevery=[0, len(curve)-1], ms=2.7,
+                                markeredgewidth=0, lw=1.25, label=_display_name(method))
                 handles[method] = line
         ax.set_title(textwrap.fill(_ds_name(dataset), 30), fontsize=TICK_FS, pad=5)
         if sweep_axis == "row_limit":
@@ -2288,6 +2317,8 @@ def sweep_dataset_grid(df, metric, *, sweep_axis, task_name, out_dir):
             ax.xaxis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
         else:
             ax.xaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+        ax.yaxis.set_major_locator(MaxNLocator(4, min_n_ticks=3))
+        ax.margins(y=.10)
         ax.tick_params(labelsize=10)
     for ax in list(grid.flat)[len(datasets):]:
         ax.set_visible(False)
@@ -2369,7 +2400,9 @@ def per_dataset_sweep_curves(
         fig, ax = plt.subplots(figsize=figsize)
         for method, g in grp.groupby("method"):
             g = g.sort_values("sweep_value")
-            ax.plot(g["sweep_value"], g[mean_col], marker="o", ms=ms, markeredgewidth=0, lw=.65,
+            curve = _dataset_curve_points(g.set_index("sweep_value")[mean_col])
+            ax.plot(curve.index, curve.values, marker="o", markevery=[0, len(curve)-1],
+                    ms=3, markeredgewidth=0, lw=1.55,
                     label=_display_name(method), color=colors[method])
         ax.xaxis.set_major_locator(MaxNLocator(nbins=8))
         if sweep_axis == "minority_proportion":
@@ -2521,20 +2554,21 @@ def metric_bars(
 ) -> Optional[Path]:
     """Plot the mean or median metric per method, ordered best to worst."""
     col = _resolve_mean_column(df, metric)
-    grp = df.groupby("method")[col]
-    vals = grp.agg(agg).sort_values(ascending=not higher_is_better)
     dataset_scores = df.groupby(["method", "dataset"])[col].mean()
-    quartiles = dataset_scores.groupby(level="method").quantile([0.25, 0.75]).unstack()
+    grp = dataset_scores.groupby(level="method")
+    vals = grp.agg(agg).dropna().sort_values(ascending=not higher_is_better)
+    if vals.empty:
+        return None
     pm = _pretty_metric(metric)
     ylabel = pm
     return _method_bar(
         vals,
-        title=f"{task_name}: {agg} {pm} per method\nWhiskers span the middle 50% of dataset scores",
+        title=f"{task_name} · {agg.capitalize()} {pm} per method\nDiamond: {agg} · Whiskers: lowest to highest dataset score",
         ylabel=ylabel,
         stem=f"{task_name.lower()}_bar_{agg}_{metric.lower()}",
         out_dir=out_dir, figsize=figsize,
         y_floor=_metric_floor(metric, vals.to_numpy(float)),
-        quartiles=quartiles,
+        ranges=grp.agg(["min", "max"]),
     )
 
 
@@ -2641,7 +2675,11 @@ def rank_heatmap(
     n_rows, n_cols = ranks.shape
     fig, ax = plt.subplots(figsize=figsize or _heatmap_figsize(n_rows, n_cols))
     pm = _pretty_metric(metric)
-    sns.heatmap(ranks, annot=True, fmt=".0f", cmap="RdYlGn_r",
+    if ranks.empty:
+        plt.close(fig)
+        return None
+    labels = ranks.map(lambda v: f"{v:g}" if pd.notna(v) else "")
+    sns.heatmap(ranks, annot=labels, fmt="", cmap="RdYlGn_r",
                 vmin=1, vmax=n_cols, annot_kws={"size": _annot_fontsize(n_cols) + 1},
                 cbar_kws={"label": f"rank by {pm} (1 = best)", **MATRIX_CBAR_KW},
                 # see metric_heatmap: never let seaborn drop a method label
@@ -2701,7 +2739,7 @@ def runtime_performance_scatter(
     n_trials: int = 1,
     normalized_scores: Optional[pd.DataFrame] = None,
 ) -> Optional[Path]:
-    """Cost and quality on matched runs, with a separate frontier for each statistic."""
+    """Mean dataset quality against median total and inference costs on matched datasets."""
     from matplotlib.lines import Line2D
     from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
 
@@ -2713,83 +2751,80 @@ def runtime_performance_scatter(
     if "used_hpo" in df:
         phases["used_hpo"] = df["used_hpo"]
     timed = df.assign(total_seconds=_fold_costs(phases)["total"],
-                      score=df[_resolve_mean_column(df, metric)]).dropna(subset=["total_seconds", "score"])
-    if timed.empty:
+                      score=df[_resolve_mean_column(df, metric)]).copy()
+    cost_axes = [("total_seconds", "Total seconds per fold", "Completing one evaluation fold")]
+    if "seconds_per_1000" in timed:
+        timed["seconds_per_1000"] = timed.seconds_per_1000.where(phases.predict_time.notna())
+        cost_axes.append(("seconds_per_1000", "Inference seconds per 1,000 test rows", "Scoring new observations"))
+    cols = [key for key, _, _ in cost_axes]
+    eligible = timed.replace([np.inf, -np.inf], np.nan).dropna(subset=["score", *cols])
+    if eligible.empty:
         return _unmeasured_time_figure(task_name, stem, out_dir)
-    if "dataset" in timed:
-        dataset_means = timed.groupby(["dataset", "method"]).score.mean().unstack()
-        if normalized:
-            dataset_means = normalized_scores.reindex_like(dataset_means).where(dataset_means.notna())
-        shared = dataset_means.dropna().index
-        timed = timed[timed.dataset.isin(shared)]
-        scores = dataset_means.loc[shared]
-        scale_note = f"{len(shared)} shared datasets"
-    else:
-        scores = timed.pivot_table(index=timed.groupby("method").cumcount(), columns="method", values="score")
-        scale_note = "measured folds"
-    if timed.empty:
+    if "dataset" not in eligible:
+        eligible = eligible.assign(dataset=eligible.groupby("method").cumcount())
+    cells = eligible.groupby(["dataset", "method"])
+    scores = cells.score.mean().unstack()
+    if normalized:
+        scores = normalized_scores.reindex_like(scores).where(scores.notna())
+    scores = scores.dropna()
+    if scores.empty:
         return _unmeasured_time_figure(task_name, stem, out_dir)
-    durations = timed.groupby("method").total_seconds
+    costs = cells[cols].median().loc[pd.IndexSlice[scores.index, :], :].groupby("method").median()
+    quality_values = scores.mean()
     foundation = _foundation_methods()
-    summaries = []
-    for stat in ("mean", "median"):
-        summaries.append(pd.concat([durations.agg(stat).rename("time"),
-                                    scores.agg(stat).rename("quality")], axis=1).dropna())
-    if not any(len(frame) for frame in summaries):
-        return _unmeasured_time_figure(task_name, stem, out_dir)
-    log_scale = all(frame.time.gt(0).all() for frame in summaries)
-    fig, axes = plt.subplots(2, 1, sharex=True, sharey=True, figsize=figsize or (10, 8.7))
-    fig.subplots_adjust(left=.10, right=.985, bottom=.13, top=.89, hspace=.30)
-    if log_scale:
-        axes[0].set_xscale("log")
-        axes[0].xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:,g}"))
-        axes[0].xaxis.set_minor_locator(LogLocator(base=10, subs=np.arange(2, 10)))
-        axes[0].xaxis.set_minor_formatter(NullFormatter())
-    frontier_lines = []
-    for ax, frame, stat in zip(axes, summaries, ("Mean", "Median")):
+    colour = "#00665b"
+    fig, grid = plt.subplots(len(cost_axes), 1, sharey=True, squeeze=False,
+                             figsize=figsize or (10.4, 4.35 * len(cost_axes) + .75))
+    fig.subplots_adjust(left=.095, right=.985, bottom=.13, top=.88, hspace=.51)
+    label_jobs = []
+    for ax, (column, xlabel, title) in zip(grid.flat, cost_axes):
+        frame = pd.concat([costs[column].rename("time"), quality_values.rename("quality")], axis=1).dropna()
         ordered = frame.sort_values(["time", "quality"], ascending=[True, not higher_is_better])
         best_at_price = ordered.drop_duplicates("time")
         oriented = best_at_price.quality * (1 if higher_is_better else -1)
         front = best_at_price[oriented.gt(oriented.cummax().shift(fill_value=-np.inf))]
-        efficient = frame[["time", "quality"]].merge(
-            front[["time", "quality"]], on=["time", "quality"], validate="many_to_one")
+        efficient = frame.index[pd.MultiIndex.from_frame(frame).isin(pd.MultiIndex.from_frame(front))]
         line, = ax.step(np.r_[front.time, frame.time.max()], np.r_[front.quality, front.quality.iloc[-1]],
-                        where="post", lw=1.2, ls="--", color="#32736f", zorder=2)
-        frontier_lines.append(line)
-        ax.scatter(efficient.time, efficient.quality, s=208, facecolors="none",
-                   edgecolors="#32736f", linewidth=1.35, zorder=3)
-        for method, row in ordered.iterrows():
+                        where="post", lw=1.2, ls="--", color=colour, zorder=2)
+        ax.scatter(frame.loc[efficient, "time"], frame.loc[efficient, "quality"],
+                   s=230, facecolors="none", edgecolors=colour, linewidth=1.25, zorder=3)
+        for method, row in frame.iterrows():
             is_foundation = method in foundation
-            ax.scatter(row.time, row.quality, s=127 if is_foundation else 51,
+            ax.scatter(row.time, row.quality, s=118 if is_foundation else 46,
                        marker="*" if is_foundation else "o",
                        color="crimson" if is_foundation else "#2576a2",
-                       edgecolor="#27343c", linewidth=.55, zorder=4)
-        ax.set_ylabel(f"{stat} dataset {quality}", fontsize=11)
-        ax.set_title(f"{stat} performance and {stat.lower()} time", fontsize=12, fontweight="bold")
+                       edgecolor="#27343c", linewidth=.5, zorder=4)
+        logarithmic = frame.time.gt(0).all()
+        if logarithmic:
+            ax.set_xscale("log")
+            ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:g}"))
+            ax.xaxis.set_minor_locator(LogLocator(base=10, subs=np.arange(2, 10)))
+            ax.xaxis.set_minor_formatter(NullFormatter())
+            ax.grid(True, axis="x", which="minor", color="#ccd5d9", lw=.55)
+        ax.grid(True, axis="x", which="major", color="#a8b6bf", lw=.85)
+        ax.grid(True, axis="y", color="#dce1e4", lw=.55)
         ax.set_axisbelow(True)
-        ax.grid(True, axis="x", which="major", color="#abb7c0", lw=.85, alpha=.85)
-        if log_scale:
-            ax.grid(True, axis="x", which="minor", color="#c6cfd5", lw=.55, alpha=.70)
-        ax.grid(True, axis="y", which="major", color="#dce1e4", lw=.55)
-        ax.tick_params(axis="x", labelbottom=True)
-        ax.margins(x=.18, y=.18)
-    axes[-1].set_xlabel("Total seconds per fold" + (" (log scale)" if log_scale else ""))
-    fig.suptitle(f"{task_name} · {quality} and measured compute cost", fontsize=16, fontweight="bold", y=.989)
-    fig.text(.5, .95, scale_note, ha="center", color=".35", fontsize=10)
+        ax.set_ylabel(f"Mean dataset {quality}")
+        ax.set_xlabel(xlabel + (" (log scale)" if logarithmic else ""))
+        ax.set_title(title, fontsize=12, fontweight="bold", loc="left")
+        ax.margins(x=.23, y=.27)
+        label_jobs.append((ax, frame, line, efficient))
+    fig.suptitle(f"{task_name} · {quality} and measured compute cost", fontsize=16, fontweight="bold", y=.98)
+    fig.text(.5, .936, f"Median time across {len(scores)} shared datasets", ha="center", color=".30", fontsize=10)
     handles = [
         Line2D([], [], marker="*", ms=12, color="crimson", markeredgecolor=".22", ls="", label="Foundation model"),
         Line2D([], [], marker="o", ms=7, color="#2576a2", markeredgecolor=".22", ls="", label="Reference model"),
-        Line2D([], [], marker="o", ms=11, mfc="white", mec="#32736f", color="#32736f",
-               ls="--", lw=1.2, label="On the efficiency frontier"),
+        Line2D([], [], marker="o", ms=10, mfc="white", mec=colour, color=colour,
+               ls="--", lw=1.2, label="Efficient model (green label and ring)"),
     ]
-    fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False, bbox_to_anchor=(.5, .013), fontsize=10)
+    fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False, bbox_to_anchor=(.5, .008), fontsize=10)
     fig.canvas.draw()
-    for ax, frame, line in zip(axes, summaries, frontier_lines):
-        _label_cost_points(ax, frame, line, foundation)
+    for ax, frame, line, efficient in label_jobs:
+        _label_cost_points(ax, frame, line, efficient)
     return _save(fig, out_dir, stem)
 
 
-def _label_cost_points(ax, frame, frontier, foundation):
+def _label_cost_points(ax, frame, frontier, efficient):
     """Place full model names in the axes, allowing room for markers and the frontier."""
     from matplotlib.font_manager import FontProperties
     from matplotlib.path import Path as PlotPath
@@ -2809,13 +2844,13 @@ def _label_cost_points(ax, frame, frontier, foundation):
     for i in np.argsort(distances.min(axis=1), kind="stable"):
         method = frame.index[i]
         name = _display_name(method)
-        weight = "bold" if method in foundation else "normal"
+        weight = "bold" if method in efficient else "normal"
         prop = FontProperties(size=9, weight=weight)
         w, h, _ = renderer.get_text_width_height_descent(name, prop, ismath=False)
         half = np.array([w/2 + 3*pixels, max(h, 9*pixels)/2 + 2*pixels])
         point = xy[i]
         candidates = []
-        for gap in (9, 15, 23, 33, 47, 64, 86, 118, 160, 215):
+        for gap in (17, 26, 38, 52, 72, 98, 132, 175, 225):
             for preference, angle in enumerate((0, 180, 45, 135, -45, -135, 90, -90, 22, 158, -22, -158, 68, 112, -68, -112)):
                 direction = np.array([np.cos(np.deg2rad(angle)), np.sin(np.deg2rad(angle))])
                 centre = point + direction * (gap*pixels + np.min(half / np.maximum(abs(direction), 1e-8)))
@@ -2848,7 +2883,7 @@ def _label_cost_points(ax, frame, frontier, foundation):
         leaders.append(leader)
         ax.annotate(name, frame.iloc[i][["time", "quality"]].to_numpy(), xytext=(centre-point)/pixels,
                     textcoords="offset points", ha="center", va="center", fontproperties=prop,
-                    color="crimson" if method in foundation else "#235776", zorder=5,
+                    color="#00665b" if method in efficient else "#34434f", zorder=5,
                     arrowprops=dict(arrowstyle="-", lw=.65, color="#7d8992", shrinkA=2, shrinkB=5))
 
 

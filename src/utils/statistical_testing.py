@@ -69,6 +69,8 @@ def metric_matrix(
     *,
     hpo_mode: Optional[str] = None,
     min_datasets: int = 1,
+    expected_folds: Optional[int] = None,
+    datasets: Optional[Sequence[str]] = None,
 ) -> pd.DataFrame:
     """datasets x methods matrix of ``metric`` means from a summary DataFrame.
 
@@ -86,7 +88,12 @@ def metric_matrix(
     sub = df
     if hpo_mode is not None and "hpo_mode" in df.columns:
         sub = df[df["hpo_mode"] == hpo_mode]
-    mat = sub.pivot_table(index="dataset", columns="method", values=col, aggfunc="mean")
+    if datasets is None:
+        datasets = sub["dataset"].drop_duplicates()
+    if expected_folds is not None and "n_folds" in sub:
+        sub = sub.loc[sub.n_folds.eq(expected_folds)]
+    mat = (sub.pivot_table(index="dataset", columns="method", values=col, aggfunc="mean")
+           .replace([np.inf, -np.inf], np.nan).reindex(datasets))
     # Dataset rows in PAPER order (public alphabetical, then proprietary). The
     # tests themselves are row-order invariant, but this matrix is also printed.
     from src.data.dataset_names import sort_key as _ds_sort_key
@@ -322,8 +329,9 @@ def bayesian_signed_rank_posterior(
     n = z.size
     z_aug = np.concatenate(([0.0], z))                  # DP pseudo-observation at 0
     walsh = (z_aug[:, None] + z_aug[None, :]) / 2.0     # Walsh averages (m x m)
-    left = (walsh < -rope).astype(float)
-    right = (walsh > rope).astype(float)
+    # The Bayesian signed-rank kernel gives a half weight to each boundary.
+    left = (walsh < -rope).astype(float) + 0.5 * (walsh == -rope)
+    right = (walsh > rope).astype(float) + 0.5 * (walsh == rope)
     alpha = np.ones(n + 1)
     alpha[0] = s
     ws = np.random.default_rng(seed).dirichlet(alpha, size=n_samples)
@@ -331,17 +339,20 @@ def bayesian_signed_rank_posterior(
     # all (i, j) pairs, so they sum to 1 for every sample).
     pl = np.einsum("si,ij,sj->s", ws, left, ws)
     pr = np.einsum("si,ij,sj->s", ws, right, ws)
-    prope = 1.0 - pl - pr
+    prope = np.clip(1.0 - pl - pr, 0, 1) if rope else np.zeros_like(pl)
+    draws = np.column_stack((pr, prope, pl))
+    largest = np.isclose(draws, draws.max(axis=1, keepdims=True), rtol=0, atol=1e-14)
+    dominant = (largest / largest.sum(axis=1, keepdims=True)).mean(axis=0)
     summary = {
         "rope": rope,
         "P_left": float(pl.mean()),
         "P_rope": float(prope.mean()),
         "P_right": float(pr.mean()),
-        "P_left_is_max": float(np.mean((pl > pr) & (pl > prope))),
-        "P_rope_is_max": float(np.mean((prope > pl) & (prope > pr))),
-        "P_right_is_max": float(np.mean((pr > pl) & (pr > prope))),
+        "P_left_is_max": float(dominant[2]),
+        "P_rope_is_max": float(dominant[1]),
+        "P_right_is_max": float(dominant[0]),
     }
-    return summary, np.column_stack((pr, prope, pl))
+    return summary, draws
 
 
 def format_apv_table(tab: pd.DataFrame, decimals: int = 4) -> pd.DataFrame:
@@ -1238,9 +1249,10 @@ def statistical_report(
     focus: Optional[Sequence[str]] = None,
     control: Optional[str] = None,
     alpha: float = 0.05,
+    datasets: Optional[Sequence[str]] = None,
 ) -> str:
     """Summarize ranks, omnibus tests and pairwise comparisons across datasets."""
-    matrix = metric_matrix(df, metric)
+    matrix = metric_matrix(df, metric, datasets=datasets)
     k, N = matrix.shape[1], matrix.shape[0]
     pm = _pretty_metric(metric)
     direction = "higher is better" if higher_is_better else "lower is better"

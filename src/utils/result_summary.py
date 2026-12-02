@@ -233,6 +233,18 @@ def collect_fold_results(base: Path, experiment: str):
     return pd.DataFrame(rows)
 
 
+def dataset_fold_means(frame, columns, *, expected_folds=5):
+    """Average each metric over distinct folds of an Experiment 1 dataset and method."""
+    folds = (frame.groupby(["dataset", "method", "fold_id"])[list(columns)].mean()
+             .replace([float("inf"), -float("inf")], float("nan")))
+    groups = folds.groupby(level=["dataset", "method"])
+    scores = groups.mean()
+    if expected_folds is not None:
+        scores = scores.where(groups.count().eq(expected_folds))
+        scores = scores.where(groups.size().eq(expected_folds), axis="index")
+    return scores
+
+
 def aggregate_by_method(
     df,
     *,
