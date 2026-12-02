@@ -264,7 +264,15 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
                    "Five-fold means are scaled between the worst (0) and best (1) on each dataset. "
                    + ("Each cell shows one method on one dataset. Blank cells lack five valid folds or a defined score range."
                       if g[1] == "heatmap" else
-                      "Bars average the available datasets equally. Open diamonds mark the mean. Whiskers span the minimum and maximum. Fill indicates model family.")),
+                      "Bars average the available datasets equally. Fill indicates model family.")),
+    ))
+    R.append((
+        r"^(pd|lgd)_dataset_dots_normalized_(auc|r2)$",
+        lambda g: ((S_MATRIX, _metric_rank(g[1]), 4),
+                   f"Distribution of normalized {METRIC_DISPLAY[g[1]]} across {TASK_NAME[g[0]]} datasets. "
+                   "Each dot represents one dataset with five observed fold scores. Zero and one mark the worst "
+                   "and best observed method on that dataset. Dots at similar values are stacked vertically "
+                   "for visibility. Methods follow their mean score, and the count gives the number of contributing datasets."),
     ))
     R.append((
         r"^pd_prevalence_endpoints_auc$",
@@ -349,7 +357,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
             (S_MATRIX, _metric_rank(g[1]), _VIEW["bar_mean"]),
             _with_foundation_note(
                 f"Mean {METRIC_DISPLAY[g[1]]} for each method on {TASK_NAME[g[0]]} datasets. "
-                "Bars are ordered best to worst. Open diamonds mark the bar means. Whiskers span the lowest and highest observed dataset means. Bar fill identifies the model class."
+                "Bars are ordered best to worst. Bar fill identifies the model class."
             ),
         ),
     ))
@@ -379,7 +387,7 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
             (S_MATRIX, _metric_rank(g[1]), _VIEW["ranking"]),
             _with_foundation_note(
                 f"Mean rank of each method across {TASK_NAME[g[0]]} datasets, based on {METRIC_DISPLAY[g[1]]}. "
-                "Lower ranks are better. Bar height gives the mean of the available within-dataset ranks, with tied methods sharing the average position. Open diamonds mark the mean. Whiskers show the best and worst observed positions. Fill identifies model family."
+                "Lower ranks are better. Bar height gives the mean of the available within-dataset ranks, with tied methods sharing the average position. Fill identifies model family."
             ),
         ),
     ))

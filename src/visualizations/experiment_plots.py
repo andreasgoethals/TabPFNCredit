@@ -623,50 +623,24 @@ def _method_bar(
     value_fmt: Optional[str] = None,
     figsize: Optional[Tuple[float, float]] = None,
     y_floor: Optional[float] = None,
-    ranges: Optional[pd.DataFrame] = None,
 ) -> Optional[Path]:
-    """Draw method estimates and the observed minimum and maximum across datasets."""
+    """Draw method estimates with the same colours and labels as the score matrices."""
     names = list(series.index)
     n = len(names)
-    vals = series.to_numpy(dtype=float)
+    values = series.to_numpy(dtype=float)
     fig, ax = plt.subplots(figsize=figsize or _vbar_figsize(n))
-    bars = ax.bar(
-        range(n), vals,
-        # Bars are coloured by MODEL CLASS (the value is already printed on
-        # each bar, so a value gradient would be redundant ink).
-        color=method_class_colors(names), edgecolor="black", linewidth=EDGE_LW,
-    )
-    tops = vals.copy()
-    if ranges is not None:
-        bounds = ranges.reindex(names)
-        low, high = bounds["min"].to_numpy(), bounds["max"].to_numpy()
-        positions = np.arange(n)
-        ax.vlines(positions, low, high, color="#273744", lw=1.15, zorder=4)
-        ax.hlines(high, positions - .12, positions + .12, color="#273744", lw=1.15, zorder=4)
-        spans = low < high
-        ax.hlines(low[spans], positions[spans] - .12, positions[spans] + .12,
-                  color="#273744", lw=1.15, zorder=4)
-        tops = np.fmax(vals, high)
-        if y_floor is not None and np.isfinite(low).any():
-            y_floor = min(y_floor, np.nanmin(low), np.nanmin(vals))
+    ax.bar(range(n), values, color=method_class_colors(names), edgecolor="black", linewidth=EDGE_LW)
     if value_fmt is None:
-        vmax = float(np.nanmax(np.abs(vals))) if n else 0.0
-        value_fmt = "{:.3f}" if vmax < 10 else "{:.1f}"
-    if ranges is not None:
-        ax.scatter(np.arange(n), vals, marker="D", s=18, facecolor="white",
-                   edgecolor="#273744", linewidth=.8, zorder=5)
-    for i, value in enumerate(vals):
-        x = i + .23 if ranges is not None else i
-        ax.annotate(value_fmt.format(value), (x, value), xytext=(0, 4), textcoords="offset points",
-                    ha="center", va="bottom", fontsize=VALUE_FS, fontweight="bold",
-                    rotation=90 if ranges is not None else 45, zorder=6)
-    head = .13 if ranges is not None else .22
-    if y_floor is not None:
-        top = float(np.nanmax(tops)) if n else y_floor + 1.0
-        span = max(top - y_floor, 1e-9)
-        ax.set_ylim(y_floor, top + (head + 0.06) * span)
+        value_fmt = "{:.3f}" if np.max(np.abs(values)) < 10 else "{:.1f}"
+    for i, value in enumerate(values):
+        ax.annotate(value_fmt.format(value), (i, value), xytext=(0, 4), textcoords="offset points",
+                    ha="center", va="bottom", fontsize=VALUE_FS, fontweight="bold", rotation=45)
+    if y_floor is None:
+        ax.margins(y=.16)
     else:
-        ax.margins(y=head)
+        lower = min(y_floor, values.min())
+        upper = max(0, values.max())
+        ax.set_ylim(lower, upper + .18 * max(upper - lower, 1e-6))
     ax.set_xticks(range(n))
     ax.set_xticklabels(names)
     # Trim the dead space before the first bar and after the last one.
@@ -1817,9 +1791,8 @@ def method_ranking_bars(
     if ranks.empty:
         return None
     return _method_bar(
-        ranks, title=f"{task_name} · Mean rank by {_pretty_metric(metric)}\nDiamond: mean rank · Whiskers: best to worst observed rank",
+        ranks, title=f"{task_name} · Mean rank by {_pretty_metric(metric)}",
         ylabel="Mean within-dataset rank (1 = best)", value_fmt="{:.2f}", y_floor=0,
-        ranges=by_dataset.agg(["min", "max"]).T,
         stem=f"{task_name.lower()}_ranking_{metric.lower()}", out_dir=out_dir, figsize=figsize,
     )
 
@@ -1852,6 +1825,42 @@ def normalized_score_plot(scores, metric, *, task_name, out_dir):
     name = "normalized_" + metric
     performance_heatmap(long, name, task_name=task_name, out_dir=out_dir)
     return metric_bars(long, name, task_name=task_name, out_dir=out_dir)
+
+
+def normalized_dataset_dots(scores, metric, *, task_name, out_dir):
+    """Show every normalized dataset score in the order of the mean-score bars."""
+    scores = scores.replace([np.inf, -np.inf], np.nan).dropna(axis=1, how="all")
+    order = scores.mean().sort_index().sort_values(ascending=False, kind="stable").index.tolist()
+    if not order:
+        return None
+
+    mid = (len(order) + 1) // 2
+    panels = [order[:mid], order[mid:]] if len(order) > 20 else [order]
+    height = max(3.6, .54 * len(panels[0]) + 2)
+    fig, axes = plt.subplots(1, len(panels), squeeze=False, layout="constrained",
+                             figsize=(6.3 * len(panels), height))
+    metric_label = _pretty_metric(metric)
+    dot_size = 3.4 if scores.count().max() > 10 else 3.8
+    for ax, methods in zip(axes.flat, panels):
+        observed = (scores[methods].rename_axis(index="dataset", columns="method")
+                    .stack().rename("score").reset_index())
+        sns.swarmplot(data=observed, x="score", y="method", order=methods, orient="h",
+                      size=dot_size, linewidth=.35, edgecolor="white", color="#285d76", ax=ax)
+        ax.set(xlim=(-.035, 1.035), ylim=(len(panels[0]) - .5, -.5), xticks=[0, .25, .5, .75, 1],
+               xlabel=f"Normalized {metric_label} (0 = worst, 1 = best)", ylabel="")
+        ax.tick_params(axis="both", labelsize=10, length=0)
+        ax.grid(axis="x", color="#dce3e6", lw=.65)
+        ax.grid(axis="y", color="#edf0f1", lw=.6)
+        ax.set_axisbelow(True)
+        _color_foundation_ticks(ax, "y")
+        ax.text(1.015, 1.01, "Datasets", transform=ax.transAxes,
+                ha="center", va="bottom", color="#485864", fontsize=9)
+        for row, count in enumerate(scores[methods].count()):
+            ax.text(1.015, row, str(count), transform=ax.get_yaxis_transform(),
+                    ha="center", va="center", color="#485864", fontsize=9)
+    fig.suptitle(f"{task_name} · Normalized {metric_label} on individual datasets",
+                 fontsize=TITLE_FS, fontweight="bold")
+    return _save(fig, out_dir, f"{task_name.lower()}_dataset_dots_normalized_{metric.lower()}")
 
 
 # ---------------------------------------------------------------------------
@@ -2556,19 +2565,18 @@ def metric_bars(
     col = _resolve_mean_column(df, metric)
     dataset_scores = df.groupby(["method", "dataset"])[col].mean()
     grp = dataset_scores.groupby(level="method")
-    vals = grp.agg(agg).dropna().sort_values(ascending=not higher_is_better)
+    vals = grp.agg(agg).dropna().sort_values(ascending=not higher_is_better, kind="stable")
     if vals.empty:
         return None
     pm = _pretty_metric(metric)
     ylabel = pm
     return _method_bar(
         vals,
-        title=f"{task_name} · {agg.capitalize()} {pm} per method\nDiamond: {agg} · Whiskers: lowest to highest dataset score",
+        title=f"{task_name} · {agg.capitalize()} {pm} per method",
         ylabel=ylabel,
         stem=f"{task_name.lower()}_bar_{agg}_{metric.lower()}",
         out_dir=out_dir, figsize=figsize,
         y_floor=_metric_floor(metric, vals.to_numpy(float)),
-        ranges=grp.agg(["min", "max"]),
     )
 
 
