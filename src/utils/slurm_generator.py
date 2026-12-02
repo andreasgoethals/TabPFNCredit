@@ -355,11 +355,12 @@ def _sbatch_header(
     mail_email: str = "",
     gpu_cmode: Optional[str] = None,
     container: bool = False,
+    pool_gpus: bool = True,
 ) -> str:
     """Build the #SBATCH block for one batch."""
     eligible = spec.partition
     gpu_cores = spec.cpus_per_gpu
-    if n_gpus and os.environ.get("TABPFN_WICE_GPU_POOL") == "1":
+    if n_gpus and pool_gpus and os.environ.get("TABPFN_WICE_GPU_POOL") == "1":
         eligible = "gpu_a100,gpu_h100"
         gpu_cores = min(PARTITIONS[p].cpus_per_gpu for p in eligible.split(","))
     if n_gpus:
@@ -680,7 +681,8 @@ def generate_scripts_for_experiment(
     n_folds : int
         Unused here (kept for API stability); point costs already fold in folds.
     prefer_h100 : bool
-        Use H100 wICE partition for foundation models; fall back to A100 if False.
+        Prefer H100 over A100 where either is eligible. Experiment 1 always
+        uses H100 for GPU methods so their timings share the same hardware.
     gpu_cmode : str
         ``shared`` (default; multiple processes per GPU OK) or ``exclusive``.
     max_concurrent : int
@@ -725,8 +727,7 @@ def generate_scripts_for_experiment(
 
     # Experiment 2/3 pack a cell's sweep points into per-task shard files, so a
     # big cell's points may be split across array tasks (intra-cell parallelism).
-    # Experiment 0/1 keep cells whole (1-2 points; Exp1's HPO-copy needs its
-    # NO_HPO sibling in the same task).
+    # Experiment 0/1 keep each dataset and method together.
     split_cells = experiment.lower() in ("experiment2", "experiment3")
 
     import logging
@@ -734,8 +735,11 @@ def generate_scripts_for_experiment(
 
     # 1) Group POINTS by partition (keyed on the point's method).
     by_partition: dict[str, list[dict]] = {}
+    h100_only = experiment.lower() == "experiment1"
     for item in work_items:
         key = partition_for_method(item["method"], prefer_h100=prefer_h100)
+        if h100_only and key == "gpu_a100":
+            key = "gpu_h100"
         by_partition.setdefault(key, []).append(item)
 
     unsupported = set(by_partition).difference(PARTITIONS)
@@ -743,8 +747,9 @@ def generate_scripts_for_experiment(
         raise ValueError("retired/unvalidated routes: " + ", ".join(sorted(unsupported)))
     if os.environ.get("TABPFN_ALL_CLUSTERS", "").strip().lower() in ("1", "true", "yes", "on") or os.environ.get("TABPFN_GENIUS_GPUS"):
         raise ValueError("Use wICE partitions only; unset TABPFN_ALL_CLUSTERS and TABPFN_GENIUS_GPUS")
-    _replicate_small_data(by_partition, log=_log)
-    _spillover_gpu(by_partition, max_slots=max_slots, log=_log)
+    if not h100_only:
+        _replicate_small_data(by_partition, log=_log)
+        _spillover_gpu(by_partition, max_slots=max_slots, log=_log)
 
     generated: List[GeneratedJob] = []
     filename_suffix = f"_{run_id}" if run_id else ""
@@ -820,6 +825,7 @@ def generate_scripts_for_experiment(
                 mail_email=mail_email,
                 gpu_cmode=gpu_cmode if n_gpus else None,
                 container=container_settings is not None,
+                pool_gpus=not h100_only,
             )
             banner = "\n".join([
                 f'mkdir -p "{log_dir}"',
