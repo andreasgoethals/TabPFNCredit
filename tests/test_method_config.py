@@ -56,9 +56,8 @@ class TestNewMethodsRegistered:
         assert "tabpfn_v2_5" in TABPFN_VARIANTS
         assert "tabpfn_v3" in TABPFN_VARIANTS
 
-    def test_new_methods_have_row_limits_or_none(self):
-        # tabpfn v3 has a million-row limit, v2.5 has 50k, others (tabdpt) may be None.
-        assert METHOD_ROW_LIMITS.get("tabpfn_v2_5") == 50_000
+    def test_tabpfn_v2_5_uses_installed_talent_row_limit(self):
+        assert METHOD_ROW_LIMITS.get("tabpfn_v2_5") == METHOD_REGISTRY["tabpfn_v2_5"].train_row_limit
 
 
 class TestForbidsCatIndicesBugFix:

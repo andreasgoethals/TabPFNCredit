@@ -666,18 +666,6 @@ def run_talent_method(
 
     is_regression = task.lower() == "lgd"
 
-    # Method-side training cap (e.g. TabPFN v1 ~ 10k rows)
-    method_train_cap = METHOD_ROW_LIMITS.get(method)
-    train_row_limit = method_train_cap
-    if (
-        row_limit is not None
-        and method_train_cap is not None
-        and row_limit * (1 - test_size - val_size) <= method_train_cap
-    ):
-        # User cap is already below method cap on the train split, so we
-        # don't need to additionally clip the train set.
-        train_row_limit = None
-
     logger.info(
         "[%s] %s on %s (task=%s, fold_count=%d, tune=%s, n_trials=%d, seed_num=%d)",
         method, "tuning" if tune else "training", dataset, task, cv_splits,
@@ -692,7 +680,7 @@ def run_talent_method(
         test_size=test_size, val_size=val_size, cv_splits=cv_splits,
         seed=seed,
         row_limit=row_limit,
-        train_row_limit=train_row_limit,
+        train_row_limit=METHOD_ROW_LIMITS.get(method),
         sampling=sampling,
     )
 
