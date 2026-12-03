@@ -356,6 +356,7 @@ def _sbatch_header(
     gpu_cmode: Optional[str] = None,
     container: bool = False,
     pool_gpus: bool = True,
+    min_gpu_host_cpus: int = 0,
 ) -> str:
     """Build the #SBATCH block for one batch."""
     eligible = spec.partition
@@ -367,6 +368,9 @@ def _sbatch_header(
         cpus = int(os.environ.get("TABPFN_GPU_CPUS_PER_TASK", gpu_cores))
         if not 1 <= cpus <= gpu_cores:
             raise ValueError(f"GPU host cores must be between 1 and {gpu_cores} on {eligible}")
+        if not 0 <= min_gpu_host_cpus <= gpu_cores:
+            raise ValueError(f"Minimum GPU host cores exceeds the allocation on {eligible}")
+        cpus = max(cpus, min_gpu_host_cpus)
         mem_mb = spec.mem_per_gpu_mb * cpus // spec.cpus_per_gpu
     else:
         # Retain the historical CPU and host-memory budget by default.
@@ -479,13 +483,23 @@ def _container_settings() -> Optional[dict[str, str]]:
     return settings
 
 
-def _container_prologue(settings: dict[str, str], cluster: str, n_gpus: int) -> str:
+def _container_prologue(settings: dict[str, str], cluster: str, n_gpus: int,
+                        model_threads: int | None = None) -> str:
     """Fail closed on storage/runtime mistakes before invoking scientific code."""
     if cluster != "wice":
         raise ValueError("This project runs on wICE")
     native_var = "VSC_SCRATCH_LUSTRE1"
     project_var = "VSC_PROJECT_LUSTRE1"
     snapshot = "\n".join(f"export {key}={shlex.quote(value)}" for key, value in settings.items())
+    threads = "${SLURM_CPUS_PER_TASK:?missing CPU allocation}"
+    affinity = ""
+    if model_threads is not None:
+        # Additional reserved CPUs buy host RAM. Keep the model's CPU budget comparable.
+        threads = str(model_threads)
+        affinity = dedent(f"""\
+            MODEL_CPUS=$(python3 -c 'import os; c=sorted(os.sched_getaffinity(0)); assert len(c)>={model_threads}; print(",".join(map(str,c[:{model_threads}])))')
+            taskset -pc "$MODEL_CPUS" "$$" >/dev/null
+            """)
     return snapshot + "\n" + dedent(f"""\
         set -euo pipefail
         fail() {{ echo "ERROR: $*" >&2; exit 1; }}
@@ -576,14 +590,14 @@ def _container_prologue(settings: dict[str, str], cluster: str, n_gpus: int) -> 
         # Override any environment baked into the image with the recorded job settings.
         if [[ "${{TABPFN_REVISION:-0}}" == 1 ]]; then
             for key in OMP_NUM_THREADS MKL_NUM_THREADS OPENBLAS_NUM_THREADS BLIS_NUM_THREADS NUMEXPR_NUM_THREADS; do
-                export "APPTAINERENV_$key=${{SLURM_CPUS_PER_TASK:?missing CPU allocation}}"
+                export "APPTAINERENV_$key={threads}"
             done
             export APPTAINERENV_OMP_MAX_ACTIVE_LEVELS=1
         fi
         for key in TABPFN_TIMING_COMPARISON TABPFN_REVISION TABPFN_VSC_PROFILE TABPFN_STAGING_ROOT TABPFN_RESULTS_ROOT TABPFN_CACHE_ROOT TABPFN_CONTAINER_IMAGE VSC_DATA VSC_SCRATCH TMPDIR HF_HOME HF_HUB_CACHE HUGGINGFACE_HUB_CACHE TORCH_HOME XDG_CACHE_HOME TRITON_CACHE_DIR TORCHINDUCTOR_CACHE_DIR TORCH_EXTENSIONS_DIR PYTHONDONTWRITEBYTECODE TABPFN_MODEL_CACHE_DIR HF_HUB_OFFLINE TRANSFORMERS_OFFLINE PYTHONUNBUFFERED TQDM_DISABLE PYTORCH_CUDA_ALLOC_CONF ${{!SLURM_@}} CUDA_VISIBLE_DEVICES; do
             if [[ -n "${{!key+x}}" ]]; then export "APPTAINERENV_$key=${{!key}}"; fi
         done
-        """)
+        """) + affinity
 
 
 def _container_invocation(experiment: str, partition_key: str, plan_path: Path,
@@ -786,13 +800,17 @@ def generate_scripts_for_experiment(
         # for backfill even when another cell on the partition needs a full day.
         # Splitting a throttled array would multiply its concurrency limit.
         batches = {}
+        shared_minimum = max(item.get("min_gpu_host_cpus", 0) for item in items) if throttle else 0
         for slot in slots:
             seconds = sum(int(item.get("est_seconds", 0)) for item in slot)
             band = 0
             if revision and not throttle:
                 band = next(h for h in (1, 4, 12, 24, 72) if min(seconds, hard_cap) <= h * 3600)
-            batches.setdefault(band, []).append(slot)
-        for band, slots in sorted(batches.items()):
+            minimum = shared_minimum or max(item.get("min_gpu_host_cpus", 0) for item in slot)
+            if minimum and not n_gpus:
+                raise ValueError("A GPU host-memory reservation requires a GPU partition")
+            batches.setdefault((band, minimum), []).append(slot)
+        for (band, minimum), slots in sorted(batches.items()):
             batch_items = [item for slot in slots for item in slot]
             longest = max(sum(int(item.get("est_seconds", 0)) for item in slot) for slot in slots)
             # The revision GPU pilot includes model startup and two tuning trials per fold.
@@ -800,6 +818,8 @@ def generate_scripts_for_experiment(
             minimum_seconds = 2400 if gpu_preflight else 600
             walltime = _format_walltime(min(max(longest, minimum_seconds), hard_cap))
             suffix = f"{filename_suffix}_{band}h" if len(batches) > 1 else filename_suffix
+            if minimum:
+                suffix += f"_{minimum}cpu"
             # 4) Persist the per-slot point plan as a JSON sibling so slurm-task
             #    knows what to run.
             plan_path = out_dir / f"{experiment.lower()}_{partition_key}{suffix}_plan.json"
@@ -826,6 +846,7 @@ def generate_scripts_for_experiment(
                 gpu_cmode=gpu_cmode if n_gpus else None,
                 container=container_settings is not None,
                 pool_gpus=not h100_only,
+                min_gpu_host_cpus=minimum,
             )
             banner = "\n".join([
                 f'mkdir -p "{log_dir}"',
@@ -838,10 +859,15 @@ def generate_scripts_for_experiment(
                 f'echo "Plan:    {plan_path.name} (slot ${{SLURM_ARRAY_TASK_ID}})"',
                 'echo "============================================="',
             ]) + "\n"
+            model_threads = None
+            if minimum:
+                regular_cores = int(os.environ.get("TABPFN_GPU_CPUS_PER_TASK", spec.cpus_per_gpu))
+                if regular_cores < minimum:
+                    model_threads = regular_cores
             script = "\n".join([
                 _SHEBANG,
                 header,
-                (_container_prologue(container_settings, spec.cluster, n_gpus)
+                (_container_prologue(container_settings, spec.cluster, n_gpus, model_threads)
                  if container_settings else _prologue(cluster=spec.cluster, partition=spec.partition)),
                 banner,
                 (_container_invocation(experiment, partition_key, plan_path, batch_items)

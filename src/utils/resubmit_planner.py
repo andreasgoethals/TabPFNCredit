@@ -102,8 +102,9 @@ def find_missing_work_items(
                 "copy_from": copy_from,
                 "est_seconds": seconds,
             }
-            if "inference_batch_size" in point:
-                item["inference_batch_size"] = point["inference_batch_size"]
+            for key in ("inference_batch_size", "min_gpu_host_cpus"):
+                if key in point:
+                    item[key] = point[key]
             missing.append(item)
             by_method[cell["method"]] = by_method.get(cell["method"], 0) + 1
 

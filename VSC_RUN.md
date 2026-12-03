@@ -78,6 +78,8 @@ In the November 2026 sweep, the 140 completed slots waited a median of 31.1 hour
 
 The [Experiment 1 settings](config/experiment1/training.yaml) record the targeted retries. LimiX-2 starts its memory fallback with batches of 4,096 query rows on HackerEarth, Home Credit and MicroFinance. TabLDM on HackerEarth processes its 64 ensemble candidates one at a time. These changes preserve the evaluation rows and the five folds. The time estimates are 45 minutes for Kumo on Bank Loan Status, eight hours for TabLDM on HackerEarth, and five to 48 hours for the LimiX-2 retries. The planner groups similar estimates, so the Slurm time request for an array reflects the longest element in its group.
 
+The December timing retries illustrate two different resource limits. TabICL v2 exceeded 46,800 MiB of host memory on three PD datasets. The `min_gpu_host_cpus` setting reserves 16 H100 host cores for those jobs. A comparison configured for four model threads still computes on four cores. A throttled array shares its largest memory reservation to preserve the concurrency cap. TabDPT completed three, two and one folds before the old time limit on Give Me Some Credit, Vehicle Loan and HackerEarth respectively. Their five-fold estimates are now 8, 12 and 24 hours. [Experiment 1 resource settings](config/experiment1/training.yaml)
+
 ## Publication, collection and recovery
 
 1. **Find the accepted job IDs.** Submission receipts are in `output/manifests/submissions/` on DATA. If a submission was interrupted, reconcile its receipt with Slurm before trying again.

@@ -11,6 +11,16 @@ seed_num: 1
 # LimiX batches query rows on memory pressure. TabLDM batches ensemble members.
 execution:
   pd:
+    # wICE allocates host memory per CPU. These three TabICL v2 runs exceeded the
+    # 46,800 MiB available with four H100 host cores.
+    tabicl_v2:
+      0006.hackerearth: {minutes: 480, min_gpu_host_cpus: 16}
+      0012.home_credit: {minutes: 480, min_gpu_host_cpus: 16}
+      0014.algorithmwatch: {minutes: 480, min_gpu_host_cpus: 16}
+    tabdpt:
+      0001.gmsc: {minutes: 480}
+      0003.vehicle_loan: {minutes: 720}
+      0006.hackerearth: {minutes: 1440}
     limix_v2_1016:
       0003.vehicle_loan: {minutes: 540}
       0006.hackerearth: {minutes: 2880, inference_batch_size: 4096}

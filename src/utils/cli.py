@@ -277,6 +277,11 @@ def _sweep_points(experiment: str, config: dict, cell: dict, *, archived: bool =
                 if type(minutes) is not int or not 1 <= minutes <= 4320:
                     raise ValueError("Execution minutes must be a whole number between 1 and 4320")
                 points[0]["est_seconds"] = minutes * 60
+            if "min_gpu_host_cpus" in resources:
+                cores = resources["min_gpu_host_cpus"]
+                if type(cores) is not int or cores < 1:
+                    raise ValueError("Minimum GPU host cores must be a positive integer")
+                points[0]["min_gpu_host_cpus"] = cores
             if "inference_batch_size" in resources:
                 points[0]["inference_batch_size"] = resources["inference_batch_size"]
         return points
