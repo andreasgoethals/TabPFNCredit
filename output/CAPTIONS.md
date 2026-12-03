@@ -180,7 +180,7 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 
 **`pd_vehicle_context_checks.pdf`**
 ```latex
-\caption{Vehicle Loan change in held-out AUC relative to TabPFN v2 on identical test rows in each fold. The left panel adds 96 labelled training examples to the same checkpoint. The right panel changes to Real-TabPFN at the same context size. Open circles are paired fold differences and diamonds are five-fold means. The panels use different vertical scales. Positive values favour the intervention.}
+\caption{Vehicle Loan AUC averaged across five folds. Each fold uses the same 1,024 held-out loans for all comparisons. The left panel compares TabPFN v2 before and after receiving 96 additional loans with known outcomes. In the right panel ordinary TabPFN v2 and Real-TabPFN predict from identical labelled loans. Vehicle Loan was included in Real-TabPFN’s additional pretraining. Lines join the two mean AUCs on a common scale. The printed gain is the second mean minus the first.}
 \label{fig:experiment1-pd-pd-vehicle-context-checks}
 ```
 

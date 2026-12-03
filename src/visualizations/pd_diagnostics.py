@@ -44,39 +44,65 @@ def vehicle_results(folder=OUTPUT):
 
 
 def plot_vehicle(frame, out_dir):
+    """Show the effect of extra labels and a change of checkpoint in absolute AUC."""
+    from matplotlib.lines import Line2D
+    from matplotlib.ticker import MaxNLocator
+
     wide = frame.pivot(index=["fold", "context"], columns="model", values="auc")
     means = wide.groupby("context").mean()
-    changes = wide.sub(wide["TabPFNv2"], axis=0)
-    differences = changes.groupby("context").mean()
-    fig, axes = plt.subplots(1, 2, sharex=True, figsize=(9.6, 4.5), layout="constrained")
-    checks = [
-        ("TabPFNv2 + extra labels", f"TabPFN v2 with {HEAD_START} extra labels", "#28788a"),
-        ("Real-TabPFN", "Real-TabPFN with the same labels", "#ac5360"),
+    changes = wide.sub(wide["TabPFNv2"], axis=0).groupby("context").mean()
+    baseline = means["TabPFNv2"]
+    positions = np.arange(len(means))
+    reference_color = "#43494c"
+    panels = [
+        ("Keep TabPFN v2 and add 96 labelled loans",
+         "Both scores come from the same model.", "TabPFNv2 + extra labels",
+         "Before", "After 96 more loans", "o", "#247286",
+         [f"{n:,} → {n + HEAD_START:,}" for n in means.index]),
+        ("Keep the labelled loans and switch models",
+         "Real-TabPFN saw Vehicle Loan during pretraining.", "Real-TabPFN",
+         "TabPFN v2", "Real-TabPFN", "D", "#9d4957",
+         [f"{n:,} each" for n in means.index]),
     ]
-    for ax, (model, title, color) in zip(axes, checks):
-        for size in means.index:
-            obs = changes.xs(size, level="context")[model]
-            ax.scatter(np.repeat(size, len(obs)), obs, s=22, facecolor="white", edgecolor=color,
-                       lw=.75, zorder=2)
-        ax.plot(means.index, differences[model], color=color, lw=1.7, marker="D", ms=5, zorder=3)
-        ax.axhline(0, color=".45", linestyle="--", lw=.85, zorder=1)
-        ax.set_xscale("log", base=2)
-        ax.set_xticks(means.index, labels=means.index.astype(str))
-        ax.set_title(title, fontsize=11, fontweight="bold")
-        ax.grid(axis="x", visible=False)
-    for ax in axes:
-        ax.set_ylabel("AUC difference from TabPFN v2", fontsize=10)
-        ax.set_xlabel("Baseline labelled training rows", fontsize=10)
-    fig.suptitle("Vehicle Loan · Does an advantage emerge with few labels?", fontweight="bold")
-    from matplotlib.lines import Line2D
-    fig.legend(handles=[
-        Line2D([], [], marker="o", mfc="white", mec=".4", ls="", label="One paired fold"),
-        Line2D([], [], marker="D", color=".25", lw=1.5, label="Mean of five paired folds"),
-    ], loc="outside lower center", ncol=2, frameon=False, fontsize=10)
+    fig, axes = plt.subplots(1, 2, sharex=True, figsize=(10.8, 4.65))
+    fig.subplots_adjust(left=.117, right=.9, bottom=.16, top=.59, wspace=.66)
+    fig.suptitle("Vehicle Loan · What helps when labelled loans are scarce?",
+                 y=.97, fontsize=15, fontweight="bold")
+    fig.text(.5, .86, "Mean AUC across five folds. Both predictions use the same 1,024 held-out loans in each fold. Higher is better.",
+             ha="center", fontsize=10)
+    low, high = means.min().min(), means.max().max()
+    padding = max(.004, (high - low) * .10)
+    for ax, (title, subtitle, model, before, after, end_marker, color, row_labels) in zip(
+        axes, panels, strict=True
+    ):
+        ax.text(0, 1.43, title, transform=ax.transAxes, ha="left", fontsize=11, fontweight="bold")
+        ax.text(0, 1.30, subtitle, transform=ax.transAxes, ha="left", fontsize=9, color=".26")
+        ax.legend(handles=[
+            Line2D([], [], marker="o", mfc="white", mec=reference_color, ls="", label=before),
+            Line2D([], [], marker=end_marker, color=color, ls="", label=after),
+        ], loc="lower left", bbox_to_anchor=(-.025, 1.05), ncol=2, frameon=False,
+           borderaxespad=0, columnspacing=.9, handletextpad=.25, fontsize=9)
+        ax.text(-.04, 1.005, "Labelled loans", transform=ax.transAxes, ha="right", fontsize=8.5)
+        ax.text(1.05, 1.005, "AUC gain", transform=ax.transAxes, ha="left", fontsize=8.5)
+        for pos, n in zip(positions, means.index, strict=True):
+            a, b = baseline.loc[n], means.loc[n, model]
+            ax.plot([a, b], [pos - .10, pos + .10], lw=1.6, color=color, zorder=2)
+            ax.scatter(a, pos - .10, marker="o", facecolor="white", edgecolor=reference_color,
+                       linewidth=1.2, s=40, zorder=3)
+            ax.scatter(b, pos + .10, marker=end_marker, color=color, s=34, zorder=3)
+            ax.text(1.05, pos, f"{changes.loc[n, model]:+.4f}".replace("-", "−"),
+                    transform=ax.get_yaxis_transform(), va="center", fontsize=9, color=color)
+        ax.set_yticks(positions, labels=row_labels, fontsize=9.5)
+        ax.tick_params(axis="y", length=0, pad=8)
+        ax.set_ylim(len(positions) - .55, -.5)
+        ax.set_xlim(low - padding, high + padding)
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=5, steps=[1, 2, 2.5, 5, 10]))
+        ax.grid(axis="x", color=".86", linewidth=.6)
+        ax.grid(axis="y", visible=False)
+        ax.spines[["top", "right", "left"]].set_visible(False)
+        ax.set_xlabel("Mean test AUC", fontsize=10)
     _save(fig, out_dir, "pd_vehicle_context_checks")
-    return means.join(
-        differences[["Real-TabPFN", "TabPFNv2 + extra labels"]].add_prefix("Difference: ")
-    )
+    return means.join(changes[["Real-TabPFN", "TabPFNv2 + extra labels"]].add_prefix("Difference: "))
 
 
 def add_hmeq_ablation(frame, folder):

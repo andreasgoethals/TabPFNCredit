@@ -488,10 +488,11 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
 
     # ---- foundation-vs-baseline head-to-head ----
     R.append((r"^pd_vehicle_context_checks$", lambda g: ((S_HEAD, 8, 0),
-        "Vehicle Loan change in held-out AUC relative to TabPFN v2 on identical test rows in each fold. "
-        "The left panel adds 96 labelled training examples to the same checkpoint. The right panel changes "
-        "to Real-TabPFN at the same context size. Open circles are paired fold differences and diamonds "
-        "are five-fold means. The panels use different vertical scales. Positive values favour the intervention.")))
+        "Vehicle Loan AUC averaged across five folds. Each fold uses the same 1,024 held-out loans "
+        "for all comparisons. The left panel compares TabPFN v2 before and after receiving 96 additional loans "
+        "with known outcomes. In the right panel ordinary TabPFN v2 and Real-TabPFN predict from identical labelled "
+        "loans. Vehicle Loan was included in Real-TabPFN’s additional pretraining. Lines join the two "
+        "mean AUCs on a common scale. The printed gain is the second mean minus the first.")))
     R.append((r"^pd_hmeq_audit$", lambda g: ((S_HEAD, 8, 1),
         "HMEQ held-out AUC for benchmark predictions, test-row restrictions and diagnostic controls. "
         "Restricting test rows keeps the fitted TabPFN-3.5 model fixed. The boosting controls refit after "

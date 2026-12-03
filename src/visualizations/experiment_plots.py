@@ -967,7 +967,8 @@ def calibration_bias_table(
                 hpo_mode=hpo_mode,
             )
             if not path.exists():
-                logger.warning("Calibration summary: missing %s", path)
+                logger.warning("Calibration predictions are unavailable for %s on %s",
+                               _display_name(method), _ds_name(dataset))
                 continue
             try:
                 y_true, prediction, n_folds = _load_oof_prediction_pair(path, task)
