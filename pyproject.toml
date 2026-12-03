@@ -179,6 +179,17 @@ tabpfncredit = "src.utils.cli:app"
 # works after install. The ``scripts/`` tree is NOT packaged -- the CLI
 # resolves it via ``Path(__file__).resolve().parents[2]`` (the repo root)
 # which is correct for editable installs.
+[tool.hatch.build]
+# Private mappings and preprocessing must also stay out of locally built archives.
+exclude = ["/src/data/dataset_registry.py", "/src/data/dataset_preprocessing.py"]
+
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "src", "tests", "scripts", "config", "notebooks", "README.md", "VSC_RUN.md",
+    "AGENTS.md", "LICENSE.txt", "CITATION.cff", "pyproject.toml", ".gitignore",
+    "archive/results/All_Results.md", "output/CAPTIONS.md",
+]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src"]
 

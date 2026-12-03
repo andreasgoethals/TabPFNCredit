@@ -848,33 +848,17 @@ _NOTEBOOK_BY_SECTION = {
 }
 
 
-def _is_redundant_proprietary_stem(stem: str, available: set) -> bool:
-    r"""True if ``stem`` names a PROPRIETARY dataset by its real slug AND a
-    neutral-filename twin exists.
-
-    The Data_Exploration correlation cell writes two identical PDFs for a
-    proprietary dataset: a neutral copy named after the anonymised display name,
-    plus the slug-named file so older ``\includegraphics`` paths keep resolving.
-    Only the neutral one belongs in CAPTIONS.md -- otherwise the real dataset
-    name would appear in the filename header and in the generated ``\label``,
-    both of which get copied into the paper source.
-
-    ``per_dataset_sweep_curves`` no longer writes the slug-named twin at all
-    (it names proprietary datasets only by their display name), so this also
-    acts as a guard against slug-named leftovers from an earlier run.
-    """
-    from src.data.dataset_names import display_name as _ds_display, registry
+def _contains_private_dataset_name(stem: str) -> bool:
+    """Keep legacy filenames with restricted dataset names out of public captions."""
+    from src.data.dataset_names import registry
 
     for slug, entry in registry().items():
-        if not entry.proprietary:
-            continue
-        # numbered forms plus the BARE name (e.g. ``corr_<slug>``). Safe because a
-        # stem is only dropped when its neutral twin actually exists on disk.
-        for form in (slug.replace(".", "_"), slug, slug.partition(".")[2]):
-            if form in stem:
-                twin = stem.replace(form, _ds_display(slug).lower())
-                if twin in available:
-                    return True
+        if entry.proprietary:
+            bare = slug.partition(".")[2] or slug
+            forms = {bare, bare.replace("_", " "), bare.replace("_", "")}
+            if any(re.search(rf"(?<![a-z0-9]){re.escape(form)}(?![a-z0-9])", stem, re.I)
+                   for form in forms):
+                return True
     return False
 
 
@@ -909,8 +893,7 @@ def _ordered_stems(d: Path) -> List[str]:
     """The ``.pdf`` stems in directory ``d`` in notebook generation order."""
     pdfs = [f.stem for f in d.glob("*.pdf")]
     _register_page_totals(pdfs)          # so captions can say "page 2 of 3"
-    available = set(pdfs)
-    pdfs = [s for s in pdfs if not _is_redundant_proprietary_stem(s, available)]
+    pdfs = [s for s in pdfs if not _contains_private_dataset_name(s)]
     return [s for _key, s in sorted((caption_for(s)[0], s) for s in pdfs)]
 
 
@@ -976,7 +959,8 @@ def generate_captions(
         rel = logical_dir(d)
         if exps and rel.split("/")[0].lower() not in exps:
             continue
-        body += _section(rel, d)
+        title = "Benchmark coverage and data integrity" if d.name == "Results_Checking" else rel
+        body += _section(title, d)
 
     if not body:
         return []

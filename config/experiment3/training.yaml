@@ -1,6 +1,6 @@
 max_epochs: 50
 batch_size: 255
-n_trials: 1                       # NO HPO
+n_trials: 1                       # Trials per fold for tunable methods
 early_stopping: true
 early_stopping_patience: 10
 

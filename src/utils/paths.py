@@ -17,7 +17,7 @@ Lookup policy (matches the project's storage layout on the HPC cluster):
 ``$TABPFN_STAGING_ROOT`` keeps its legacy meaning: the exact project directory.
 Alternatively, ``$TABPFN_PROJECT_ROOT`` or ``$VSC_PROJECT_ROOT`` selects a shared
 allocation; ``TabPFNCredit`` is appended. Explicit new roots must exist. Without
-these settings the historical Lustre default and local fallback are unchanged.
+these settings a legacy run uses the unique project directory on wICE, or local storage.
 
 The opt-in ``TABPFN_VSC_PROFILE=container`` validates selected datasets and
 persistent writes under explicit PROJECT storage, and caches under scratch.
@@ -34,12 +34,18 @@ from typing import List, Optional
 # Repo root: <repo>/src/utils/paths.py -> parents[2] == <repo>.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-# Default shared project-storage root on the cluster: this project's own
-# subfolder of the shared ``stg_00211`` allocation (everything lives under
-# ``.../stg_00211/TabPFNCredit``, never directly in the allocation root).
-# Env-overridable so a different project number / mount point needs no code
-# change.
-_DEFAULT_STAGING_ROOT = "/lustre1/project/stg_00211/TabPFNCredit"
+def discover_wice_project() -> Optional[Path]:
+    """Find this project's existing directory within the user's wICE allocations."""
+    native = os.environ.get("VSC_PROJECT_LUSTRE1")
+    if not native:
+        return None
+    root = Path(native)
+    if not root.is_absolute():
+        raise ValueError("VSC_PROJECT_LUSTRE1 must be an absolute directory")
+    candidates = {p.resolve() for p in root.glob("*/TabPFNCredit") if p.is_dir()}
+    if len(candidates) > 1:
+        raise ValueError("Multiple TabPFNCredit directories found. Set TABPFN_STAGING_ROOT.")
+    return next(iter(candidates), None)
 
 
 # ============================================================================
@@ -91,8 +97,7 @@ def staging_root() -> Optional[Path]:
     """Return the project directory, preserving the exact legacy root override.
 
     Precedence: TABPFN_STAGING_ROOT (exact directory), TABPFN_PROJECT_ROOT
-    (shared allocation), VSC_PROJECT_ROOT (shared allocation), historical
-    Lustre default. Only legacy mode permits an unavailable root/local fallback.
+    (shared allocation), VSC_PROJECT_ROOT (shared allocation), unique wICE project directory. Only legacy mode permits an unavailable root/local fallback.
     """
     strict = _container_profile()
     setting = "TABPFN_STAGING_ROOT"
@@ -111,7 +116,7 @@ def staging_root() -> Optional[Path]:
             raise ValueError("Container profile requires explicit PROJECT storage: "
                              "TABPFN_STAGING_ROOT, TABPFN_PROJECT_ROOT or VSC_PROJECT_ROOT")
         else:
-            raw = _DEFAULT_STAGING_ROOT
+            return discover_wice_project()
     if not raw:
         if strict:
             raise ValueError(f"{setting} must name an existing PROJECT directory")

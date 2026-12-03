@@ -18,37 +18,8 @@ from typing import List, Optional
 
 from src.methods.runtime_profile import recommended_partition
 
-# Absolute path to the repo root, resolved at generation time (the generator
-# runs on the login node, where this is the real on-cluster path, e.g.
-# /vsc-hard-mounts/leuven-data/<group>/<vsc-id>/TabPFNCredit). We bake this
-# ABSOLUTE path into the generated scripts instead of ``$VSC_DATA/...``.
-# Reason: SLURM does NOT expand environment variables in ``#SBATCH --output``
-# / ``--error`` directives, so ``${VSC_DATA}`` there is taken LITERALLY and
-# SLURM creates a bogus directory literally named ``${VSC_DATA}`` under the
-# submit dir. An absolute path sidesteps that entirely. Since the repo lives
-# at ``$VSC_DATA/TabPFNCredit`` on the cluster, ``<repo>/logs`` ==
-# ``$VSC_DATA/TabPFNCredit/logs`` -- on the general data storage, no surprises.
+# Slurm requires literal paths for its output and error directives.
 _REPO_ROOT = str(Path(__file__).resolve().parents[2])
-
-# Shared project-storage root (env-overridable): this project's own subfolder
-# of the shared ``stg_00211`` allocation. Results live here so they never fill
-# the small general data storage; logs and the (inode-heavy) joblib cache do
-# NOT (the cache goes to $VSC_SCRATCH).
-_DEFAULT_STAGING_ROOT = "/lustre1/project/stg_00211/TabPFNCredit"
-
-
-def _staging_bash() -> str:
-    """Bash expression for the project-storage root, expanded at run time.
-
-    Safe to use in the script BODY (env vars expand there) -- NOT in #SBATCH
-    directives, which SLURM does not env-expand.
-    """
-    return f"${{TABPFN_STAGING_ROOT:-{_DEFAULT_STAGING_ROOT}}}"
-
-
-def _results_root_bash() -> str:
-    """Quoted bash expr for the results root on the shared project storage."""
-    return f'"{_staging_bash()}/results"'
 
 
 def _cache_root_bash() -> str:
@@ -65,7 +36,7 @@ def _log_dir(experiment: str) -> str:
 
     Returned as an ABSOLUTE literal path: SLURM does not expand env vars in
     ``#SBATCH --output`` / ``--error``. The repo lives at
-    ``$VSC_DATA/TabPFNCredit``, so ``<repo>/logs`` is on the general data storage.
+    ``$VSC_DATA/TabPFNCredit``, so experiment logs stay under its ``output/`` directory.
     """
     return f"{_REPO_ROOT}/output/{experiment.lower()}/logs"
 
@@ -288,7 +259,10 @@ def _prologue(*, cluster: str, partition: str) -> str:
         # storage (`$TABPFN_STAGING_ROOT/checkpoints`). Offline mode is forced
         # so a missing weight fails fast with a clear error rather than hanging
         # on a blocked network call.
-        export TABPFN_STAGING_ROOT="{_staging_bash()}"
+        if [[ -z "${{TABPFN_STAGING_ROOT:-}}" ]]; then
+            TABPFN_STAGING_ROOT="$(python3 {shlex.quote(_REPO_ROOT + '/scripts/vsc.py')} --project-root)"
+        fi
+        export TABPFN_STAGING_ROOT
         if [ -d "{_REPO_ROOT}/checkpoints" ] && [ -n "$(ls -A "{_REPO_ROOT}/checkpoints" 2>/dev/null)" ]; then
             CKPT_ROOT="{_REPO_ROOT}/checkpoints"
         else
@@ -381,14 +355,16 @@ def _sbatch_header(
     lines = [
         f"#SBATCH --job-name=tabpfncredit_{job_name}",
         f"#SBATCH --clusters={spec.cluster}",
-        # Slurm credit account: defaults to the project's account; override for
-        # another project with TABPFN_SLURM_ACCOUNT.
-        f"#SBATCH --account={os.environ.get('TABPFN_SLURM_ACCOUNT', 'lp_verbekelab')}",
         f"#SBATCH --partition={eligible}",
         "#SBATCH --nodes=1",
         "#SBATCH --ntasks=1",
         f"#SBATCH --cpus-per-task={cpus}",
     ]
+    account = os.environ.get("TABPFN_SLURM_ACCOUNT") or os.environ.get("SBATCH_ACCOUNT")
+    if account:
+        if len(account.splitlines()) != 1 or any(ch.isspace() for ch in account):
+            raise ValueError("The Slurm account must be a single account name")
+        lines.append(f"#SBATCH --account={account}")
     if n_gpus:
         lines.append(f"#SBATCH --gpus-per-node={n_gpus}")
         if gpu_cmode:
@@ -421,8 +397,7 @@ def _python_invocation(experiment: str, partition_key: str, plan_path: Path) -> 
     return dedent(f"""\
         cd "{_REPO_ROOT}"
 
-        export TABPFN_STAGING_ROOT="{_staging_bash()}"
-        export TABPFN_RESULTS_ROOT={_results_root_bash()}
+        export TABPFN_RESULTS_ROOT="${{TABPFN_STAGING_ROOT}}/results"
         export TABPFN_CACHE_ROOT={_cache_root_bash()}
         mkdir -p "${{TABPFN_RESULTS_ROOT}}" "${{TABPFN_CACHE_ROOT}}"
 

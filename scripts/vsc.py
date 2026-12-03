@@ -11,8 +11,34 @@ import tempfile
 import uuid
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.utils.paths import discover_wice_project  # noqa: E402
+
+
+def project_directory() -> Path:
+    if "TABPFN_STAGING_ROOT" in os.environ:
+        raw = os.environ["TABPFN_STAGING_ROOT"].strip()
+    elif "TABPFN_PROJECT_ROOT" in os.environ or "VSC_PROJECT_ROOT" in os.environ:
+        shared = os.environ.get("TABPFN_PROJECT_ROOT", os.environ.get("VSC_PROJECT_ROOT", "")).strip()
+        if not shared:
+            raise SystemExit("The shared PROJECT root cannot be empty")
+        raw = str(Path(shared) / "TabPFNCredit")
+    else:
+        found = discover_wice_project()
+        raw = str(found) if found else ""
+    if not raw or not Path(raw).is_absolute():
+        raise SystemExit("Set TABPFN_STAGING_ROOT to an existing absolute PROJECT directory")
+    project = Path(raw).resolve(strict=True)
+    if not project.is_dir():
+        raise SystemExit("TABPFN_STAGING_ROOT must name a directory")
+    return project
+
+
 def main(arguments=None):
     arguments = list(sys.argv[1:] if arguments is None else arguments) or ["--help"]
+    if arguments == ["--project-root"]:
+        print(project_directory())
+        return 0
     tfm_revision = arguments[0] == "--tfm-revision"
     timing = arguments[0] == "--timing"
     revision = arguments[0] == "--revision" or tfm_revision or timing
@@ -32,18 +58,7 @@ def main(arguments=None):
     data = Path(os.environ["VSC_DATA"]).resolve(strict=True)
     if not repo.is_relative_to(data):
         raise SystemExit("The VSC checkout must reside on DATA")
-    if "TABPFN_STAGING_ROOT" in os.environ:
-        raw = os.environ["TABPFN_STAGING_ROOT"].strip()
-    elif "TABPFN_PROJECT_ROOT" in os.environ or "VSC_PROJECT_ROOT" in os.environ:
-        shared = os.environ.get("TABPFN_PROJECT_ROOT", os.environ.get("VSC_PROJECT_ROOT", "")).strip()
-        if not shared:
-            raise SystemExit("The shared PROJECT root cannot be empty")
-        raw = str(Path(shared) / "TabPFNCredit")
-    else:
-        raw = "/lustre1/project/stg_00211/TabPFNCredit"
-    if not raw or not Path(raw).is_absolute():
-        raise SystemExit("An absolute PROJECT directory is required")
-    project = Path(raw).resolve(strict=True)
+    project = project_directory()
     image_name = "tabpfncredit-runtime-20261029-cli-fixed.sif"
     default_results = project / "results"
     if revision:

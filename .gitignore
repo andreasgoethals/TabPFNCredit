@@ -6,7 +6,8 @@
 /docs/
 
 # Generated experiments, notebook analysis and deployment artifacts
-/output/
+/output/*
+!/output/CAPTIONS.md
 /analysis/
 /archive/*
 !/archive/results/
@@ -31,8 +32,9 @@ venv/
 tabpfncreditvenv/
 env/
 ENV/
+.env.*
+!.env.example
 *.env.local
-.env.production
 credentials.json
 secrets.json
 *.key

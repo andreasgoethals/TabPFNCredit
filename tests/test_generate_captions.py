@@ -207,3 +207,20 @@ def test_saved_figure_refresh_respects_disable_env(tmp_path, monkeypatch):
     gc.refresh_captions_for_saved_figure(figure)
 
     assert not (tmp_path / "output" / "CAPTIONS.md").exists()
+
+
+def test_private_filename_excluded_without_a_public_twin(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from src.data import dataset_names
+    from src.utils.generate_captions import generate_captions
+
+    entry = SimpleNamespace(proprietary=True)
+    monkeypatch.setattr(dataset_names, "registry", lambda: {"0001.example_lender": entry})
+    figures = tmp_path / "output" / "experiment2" / "figures" / "Experiment2.2-LGD"
+    figures.mkdir(parents=True)
+    (figures / "lgd_EXAMPLE_LENDER.pdf").touch()
+    (figures / "lgd_prop_lgd1.pdf").touch()
+    [caption_file] = generate_captions(tmp_path / "output")
+    text = caption_file.read_text(encoding="utf-8")
+    assert "example_lender" not in text.lower()
+    assert "lgd_prop_lgd1.pdf" in text

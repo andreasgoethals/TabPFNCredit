@@ -944,7 +944,7 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 \label{fig:experiment3-pd-minority-proportion-0003-vehicle-loan-auc}
 ```
 
-## results_checking/figures/Results_Checking
+## Benchmark coverage and data integrity
 
 **`audit_experiment0_lgd_coverage.pdf`**
 ```latex

@@ -220,13 +220,13 @@ def _resolve_dataset_block(task: str, block: Any) -> Dict[str, bool]:
 
     Two shapes are accepted:
 
-    1. **Per-dataset toggle** (Experiments 0 and 1)::
+    1. **Per-dataset toggle**::
 
            dataset_pd:
              0001.gmsc: true
              0002.taiwan_creditcard: false
 
-    2. **Minimum-row filter** (Experiments 2 and 3)::
+    2. **Minimum-row filter**::
 
            dataset_pd:
              min_rows: 30000

@@ -1,4 +1,4 @@
-# Select one source per experiment. A method override includes its HPO variants.
+# Select one source per experiment. Method overrides take precedence.
 experiment0: {source: archive, methods: {}}
 experiment1:
   source: archive

@@ -20,7 +20,7 @@ def storage(monkeypatch, tmp_path):
     for directory in (repo, project, scratch):
         directory.mkdir(parents=True)
     monkeypatch.setattr(paths, "PROJECT_ROOT", repo)
-    monkeypatch.setattr(paths, "_DEFAULT_STAGING_ROOT", str(tmp_path / "unmounted"))
+    monkeypatch.delenv("VSC_PROJECT_LUSTRE1", raising=False)
     return repo, project, scratch
 
 
@@ -44,6 +44,18 @@ def test_local_output_defaults(storage):
     assert paths.processed_write_dir("PD", "0001.demo") == (
         repo / "data" / "processed" / "pd" / "0001.demo"
     )
+
+
+def test_wice_discovery_requires_a_unique_project(monkeypatch, storage):
+    _, project, _ = storage
+    native = project.parent.parent
+    monkeypatch.setenv("VSC_PROJECT_LUSTRE1", str(native))
+    assert paths.staging_root() == project.resolve()
+    (native / "another-allocation" / "TabPFNCredit").mkdir(parents=True)
+    with pytest.raises(ValueError, match="Multiple TabPFNCredit"):
+        paths.staging_root()
+    monkeypatch.setenv("TABPFN_STAGING_ROOT", str(project))
+    assert paths.staging_root() == project
 
 
 @pytest.mark.parametrize("setting", ["TABPFN_PROJECT_ROOT", "VSC_PROJECT_ROOT"])
@@ -129,7 +141,7 @@ def test_existing_data_selection_is_unchanged_with_new_alias(monkeypatch, storag
 def test_container_needs_explicit_storage_even_if_legacy_default_exists(monkeypatch, storage):
     _, project, _ = storage
     monkeypatch.setenv("TABPFN_VSC_PROFILE", "container")
-    monkeypatch.setattr(paths, "_DEFAULT_STAGING_ROOT", str(project))
+    monkeypatch.setenv("VSC_PROJECT_LUSTRE1", str(project.parent.parent))
     with pytest.raises(ValueError, match="explicit PROJECT"):
         paths.staging_root()
 

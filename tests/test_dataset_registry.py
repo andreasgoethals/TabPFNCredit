@@ -307,10 +307,10 @@ class TestNothingTrackedLeaksAProprietarySlug:
                 forbidden.add(bare.lower())
         assert forbidden, "no forbidden slugs derived -- fixture is wrong"
 
-        tracked = subprocess.run(
-            ["git", "ls-files"], cwd=PROJECT_ROOT,
-            capture_output=True, text=True,
-        ).stdout.split()
+        tracked = subprocess.check_output(
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            cwd=PROJECT_ROOT,
+        ).decode("utf-8").split("\0")
 
         offenders = []
         for rel in tracked:
@@ -426,10 +426,10 @@ class TestNothingTrackedLeaksAProprietaryColumnName:
             "|".join(re.escape(c) for c in sorted(private, key=len, reverse=True)) +
             r")(?![A-Za-z0-9_])", re.I)
 
-        tracked = subprocess.run(
-            ["git", "ls-files"], cwd=PROJECT_ROOT,
-            capture_output=True, text=True,
-        ).stdout.split()
+        tracked = subprocess.check_output(
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            cwd=PROJECT_ROOT,
+        ).decode("utf-8").split("\0")
 
         offenders = {}
         for rel in tracked:

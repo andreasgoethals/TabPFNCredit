@@ -9,10 +9,12 @@ On Windows, renew the VSC SSH certificate in PowerShell with `step ssh login --c
 | Storage | What belongs there |
 |---|---|
 | DATA, `$VSC_DATA/TabPFNCredit` | Git checkout, configurations, generated Slurm plans, job logs, submission and publication receipts. |
-| Lustre PROJECT, project-specific `TabPFNCredit/` | Datasets, checkpoints, versioned SIFs under `runtimes/` and retained numerical results. Set `TABPFN_STAGING_ROOT` to the absolute project-specific directory for a different allocation. |
+| Lustre PROJECT, project-specific `TabPFNCredit/` | Datasets, checkpoints, versioned SIFs under `runtimes/` and retained numerical results. Use `TABPFN_STAGING_ROOT` to select an allocation explicitly. |
 | Native wICE scratch, `$VSC_SCRATCH_LUSTRE1/tabpfncredit/` | Job-owned workspaces and temporary caches. Failed jobs can retain evidence or recoverable work here. |
 
 Check byte and file-count quotas with `myquota` before staging weights or results. Maintain a verified independent copy of irreplaceable assets. Use the login service for inspection and submission, and Slurm allocations for model runs and computational debugging. [VSC storage guide](https://docs.vscentrum.be/leuven/tier2_hardware/parallel_filesystems.html)
+
+The host launcher uses `TABPFN_STAGING_ROOT` when set. Otherwise it accepts an explicit allocation root (see [Site overrides](#site-overrides)), or discovers the single existing `TabPFNCredit/` directory in the account's wICE PROJECT allocations. If several match, set the exact root. Set `TABPFN_SLURM_ACCOUNT` to charge a specific allocation. Otherwise Slurm uses `SBATCH_ACCOUNT` or the site's default account.
 
 ## Select the experiment environment
 
@@ -23,6 +25,7 @@ Run the following commands from the DATA checkout. The leading profile selects t
 | Historical paper deployment | No profile argument | [Paper lock](config/vsc/runtime.json) · [Installed packages](config/vsc/requirements.txt) | `results/` |
 | Experiment 0 revision preflight and earlier revision methods | `--revision` | [Preflight runtime](config/vsc/revision-runtime.json) | `output/` |
 | New Experiment 1 foundation models | `--tfm-revision` | [TFM runtime](config/vsc/tfm-runtime.json) · [Installed packages](config/vsc/tfm-requirements.txt) | `results_dir` in the TFM runtime lock |
+| Timing reruns of earlier foundation models and baselines | `--timing` | [Timing image specification](config/vsc/revision-runtime.json) | `revisions/paper-method-timing/output/` |
 
 The locks identify the deployed images and their hashes. Model access and checkpoints must be in place before offline compute jobs start. Keep weights and dependencies tied to the intended runtime. The `local` and `hpc` package extras describe installations, while the lock files record what ran. Historical installations that use `scripts/run_all_experiments.sh` or a writable environment have their own paths and runtime requirements.
 
@@ -44,15 +47,24 @@ Preview the generated scripts and the dataset, method and HPO entries in each pl
 
 ## Timing the paper methods
 
-Use `bash scripts/vsc.sh --timing experiment Experiment1 --no-submit` to preview the [cost comparison](config/experiment1/timing_methods.yaml). The profile uses the revision image that completed the archived-method preflight and writes to `revisions/paper-method-timing/output` on PROJECT. The comparison uses the original task rosters, folds and trial budgets. The default and tuned fits are separate for CatBoost and logistic regression. Linear regression and the frozen predictors have no search stage. For a comparison on H100s with CPU reference methods, set `TABPFN_GPU_SPREAD=0` and `TABPFN_WICE_GPU_POOL=0` before submission.
+Use `bash scripts/vsc.sh --timing experiment Experiment1 --no-submit` to preview the [cost comparison](config/experiment1/timing_methods.yaml). The profile uses the revision image that completed the archived-method preflight and writes to `revisions/paper-method-timing/output` on PROJECT. The comparison uses the original task rosters, folds and trial budgets. New plans use one result per method and dataset. The frozen November timing plans still publish both historical variants for CatBoost and logistic regression. Linear regression and the frozen predictors have no search stage. The current Experiment 1 planner pins GPU tasks to H100 and keeps CPU reference methods on CPU. For frozen legacy planners, disable GPU spreading and pooling explicitly before submission.
 
 Result files use TALENT's `fit_time`, `predict_time` and `hpo_time`, all in seconds. A fit may include model setup and context preparation. Historical records may lack a comparable phase measurement even after the field rename. To rename old result keys in a quiescent tree, preview with `python scripts/migrate_fit_time.py ROOT`, then supply `--backup DIRECTORY` to keep recoverable originals. Prediction arrays and scores keep their original values.
 
-After collection, place complete JSON/NPZ pairs alongside the other revision methods in the local output tree. Use [the timing comparison source policy](config/experiment1/timing_sources.yaml) when building the new analysis snapshot. This policy requires the new default and HPO variants of each selected paper method. The original analysis policy remains usable while jobs are pending.
+After collection, place complete JSON/NPZ pairs alongside the other revision methods in the local output tree. Use [the timing comparison source policy](config/experiment1/timing_sources.yaml) when building the new analysis snapshot. Collect the headline `__HPO.json` and `__HPO.npz` pair for each selected method. Previously submitted two-point plans still require both outputs for publication. The original analysis policy remains usable while jobs are pending.
+
+To analyse the campaign before every replacement is available, assemble a fresh destination and select it for the notebook session:
+
+```powershell
+python -m src.utils.revision_results archive/results output analysis/current --policy config/experiment1/timing_sources.yaml --allow-pending
+$env:TABPFN_ANALYSIS_ROOT = (Resolve-Path analysis/current).Path
+```
+
+In this view, an archived Experiment 1 result selected for replacement is absent until its refit is complete. The manifest lists these missing replacements. Omit `--allow-pending` when assembling the final comparison to require all replacements.
 
 ## Planning work on wICE
 
-Use one independent Slurm array element per dataset and method when their durations vary widely. A method's default fit and dependent HPO copy stay together. Jobs that fit either GPU type can use the pooled A100/H100 partitions. Keep the actual device and partition when comparing timing measurements. Request a walltime that covers **all five folds**, including validation, prediction and publication. A shorter request can improve backfill eligibility for a short job. It also stops a running job at that limit. [wICE resource and partition guide](https://docs.vscentrum.be/leuven/wice_quick_start.html)
+Use one independent Slurm array element per dataset and method when their durations vary widely. When resuming a frozen two-output plan, keep its fit and dependent copy in the same slot. The measured Experiment 1 campaign uses H100 for every GPU job. When using a legacy planner, set `TABPFN_GPU_SPREAD=0` and `TABPFN_WICE_GPU_POOL=0` for both the new models and timing reruns. CPU baselines use the CPU partition. A separate throughput experiment can opt into the A100/H100 pool. Request a walltime that covers **all five folds**, including validation, prediction and publication. A shorter request can improve backfill eligibility for a short job. It also stops a running job at that limit. [wICE resource and partition guide](https://docs.vscentrum.be/leuven/wice_quick_start.html)
 
 | Setting | Effect |
 |---|---|
@@ -84,7 +96,7 @@ The December timing retries illustrate two different resource limits. TabICL v2 
 
 1. **Find the accepted job IDs.** Submission receipts are in `output/manifests/submissions/` on DATA. If a submission was interrupted, reconcile its receipt with Slurm before trying again.
 2. **Check the result itself.** An Experiment 1 completion comprises a JSON record with all expected folds and an NPZ prediction archive. The revision worker checks expected prediction members and archive integrity before writing `output/<experiment>/manifests/publications/<job>_<array>.json` on DATA. This receipt records the plan hash, image, workspace and output location.
-3. **Resume compatible work.** Reuse the same results directory for the same observations, splits, method settings and runtime. File names identify the experiment, task, dataset, method and HPO mode. They do not encode every scientific setting. A different protocol needs a separate results directory. A completed method can be skipped, while an interrupted fit may need to restart its cross-validation.
+3. **Resume compatible work.** Reuse the same results directory for the same observations, splits, method settings and runtime. The directory identifies the experiment, task and dataset. The method filename retains the historical `__HPO` suffix for the headline result. The fold field `used_hpo` records whether a search actually ran. They do not encode every scientific setting. A different protocol needs a separate results directory. A completed method can be skipped, while an interrupted fit may need to restart its cross-validation.
 4. **Collect the analysis inputs.** Download JSON and NPZ files together, preserving their relative paths and verifying hashes. Build the mixed-source snapshot and run the notebooks on the workstation. The [README](README.md#analyse-archived-and-new-runs-together) describes source selection and report locations.
 5. **Retire only the failed attempt's artifacts.** Confirm job ownership, terminal state, other consumers, durable publication and recovery copies. Retain valid results and submission receipts. Remove only the identified job's disposable files and owned temporary workspace.
 
@@ -96,4 +108,4 @@ The December timing retries illustrate two different resource limits. TabICL v2 
 
 The October 2026 deployment checked the paper environment on CPU and A100 MIG and verified publication, resume and workspace cleanup. Its source revision and VSC Library pin are in the paper runtime lock. Local recovery records are under `archive/logs/maintenance/`.
 
-The November 2026 TFM runtime lock records both the GPU model preflight and the later TALENT packaging checks. The GPU preflight exercised the image identified by `release_preflight_talent_commit`. The installed TALENT revision in the deployment is recorded separately in `talent_commit`. Use Experiment 1 publication receipts for evidence that a particular model completed all folds on a full portfolio.
+The November 2026 TFM runtime lock records both the GPU model preflight and the later TALENT packaging checks. The GPU preflight exercised the image identified by `release_preflight_talent_commit`. The installed TALENT revision in the deployment is recorded separately in `talent_commit`. Use Experiment 1 publication receipts for evidence that a particular model completed all folds on a full dataset.
