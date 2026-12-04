@@ -30,7 +30,7 @@ def _bash_path(path: Path) -> str:
 def deployment(monkeypatch, tmp_path):
     data = tmp_path / "data"
     repo = data / "checkout"
-    project = tmp_path / "project's space" / "TabPFNCredit"
+    project = tmp_path / "project's space" / "CreditRiskTFMBench"
     scratch = tmp_path / "scratch"
     for path in (repo / ".git", project / "runtimes", scratch):
         path.mkdir(parents=True)
@@ -103,7 +103,7 @@ def test_container_changes_runtime_not_point_plans(deployment, monkeypatch, tmp_
     assert "#SBATCH --cpus-per-task=" in container_script
     assert "#SBATCH --mem=" not in container_script
     assert "#SBATCH --mem=" in old[0].path.read_text()
-    assert "tabpfncreditvenv/bin/activate" in old[0].path.read_text()
+    assert "creditrisktfmbenchvenv/bin/activate" in old[0].path.read_text()
 
 
 def test_container_rejects_retired_routes_without_remapping(deployment, monkeypatch, tmp_path):
@@ -170,7 +170,7 @@ def test_launcher_uses_snapshot_propagates_exit_and_retains_owned_workspace(depl
     assert "--cleanenv" in recorded
     assert "JOB=120\nTHREADS=18" in recorded
     assert f"IMAGE={_bash_path(deployment[1] / 'runtimes/paper.sif')}" in recorded
-    workspaces = list((deployment[2] / "tabpfncredit" / "workspaces").iterdir())
+    workspaces = list((deployment[2] / "creditrisktfmbench" / "workspaces").iterdir())
     assert len(workspaces) == 1
     assert (workspaces[0] / "OWNER.txt").is_file()
     assert (workspaces[0] / "cache").is_dir()
@@ -212,7 +212,7 @@ def test_workspace_parent_link_cannot_create_files_outside_scratch(deployment, t
     outside = tmp_path / "outside"
     outside.mkdir()
     try:
-        (deployment[2] / "tabpfncredit").symlink_to(outside, target_is_directory=True)
+        (deployment[2] / "creditrisktfmbench").symlink_to(outside, target_is_directory=True)
     except OSError as exc:
         pytest.skip(f"Directory symlinks unavailable: {exc}")
     proc, capture = _run_fake_container(tmp_path, deployment)

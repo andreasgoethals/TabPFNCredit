@@ -17,7 +17,7 @@ esac
 [[ "$(realpath "${VSC_SCRATCH:?}")" == "$(realpath "$native")" ]]
 [[ "$(realpath -e "$project")" == "$(realpath -e "$project_fs")"/* ]]
 [[ "$(realpath -e "$done_dir")" == "$(realpath -e "$output")"/* ]]
-work=$(mktemp -d "$native/tabpfncredit-curve-${SLURM_ARRAY_JOB_ID:?}-${SLURM_ARRAY_TASK_ID:?}-XXXXXXXX")
+work=$(mktemp -d "$native/creditrisktfmbench-curve-${SLURM_ARRAY_JOB_ID:?}-${SLURM_ARRAY_TASK_ID:?}-XXXXXXXX")
 mkdir -p "$work/tmp" "$work/cache" "$work/apptainer"
 echo "Curve worker scratch: $work"
 export APPTAINERENV_TABPFN_VSC_PROFILE=container APPTAINERENV_TABPFN_STAGING_ROOT="$project"
@@ -48,4 +48,4 @@ apptainer exec --cleanenv "${gpu[@]}" --pwd "$repo" --bind "$repo,$project,$nati
 printf '%s\n' "$SLURM_JOB_ID" > "$done_dir/$SLURM_ARRAY_TASK_ID.$SLURM_JOB_ID.partial"
 mv -- "$done_dir/$SLURM_ARRAY_TASK_ID.$SLURM_JOB_ID.partial" "$done_dir/$SLURM_ARRAY_TASK_ID"
 # mktemp created this directory exclusively for the current task.
-[[ "$work" == "$native"/tabpfncredit-curve-"$SLURM_ARRAY_JOB_ID"-"$SLURM_ARRAY_TASK_ID"-* ]] && rm -rf -- "$work"
+[[ "$work" == "$native"/creditrisktfmbench-curve-"$SLURM_ARRAY_JOB_ID"-"$SLURM_ARRAY_TASK_ID"-* ]] && rm -rf -- "$work"

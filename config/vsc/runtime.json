@@ -1,5 +1,5 @@
 {
-  "image": "tabpfncredit-runtime-20261029-cli-fixed.sif",
+  "image": "creditrisktfmbench-runtime-20261029-cli-fixed.sif",
   "sha256": "cc479a249b6e808355e2cf468741713e1990fe8873e362185835dfa171f70d8a",
   "python": "3.12.3",
   "source_revision": "bce86921142321bfcc0ceef47a0220e212b11e64",

@@ -29,7 +29,7 @@ scripts/*/_generated/
 .env
 .venv/
 venv/
-tabpfncreditvenv/
+*venv/
 env/
 ENV/
 .env.*

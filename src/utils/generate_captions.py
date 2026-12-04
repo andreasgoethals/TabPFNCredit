@@ -1019,7 +1019,7 @@ def refresh_captions_for_saved_figure(saved_path: Optional[Path]) -> None:
     """
     if saved_path is None:
         return
-    if os.environ.get("TABPFNCREDIT_AUTO_CAPTIONS", "1").lower() in {"0", "false", "no"}:
+    if os.environ.get("CREDITRISKTFMBENCH_AUTO_CAPTIONS", os.environ.get("TABPFNCREDIT_AUTO_CAPTIONS", "1")).lower() in {"0", "false", "no"}:
         return
 
     figures_root = figure_root(PROJECT_ROOT)

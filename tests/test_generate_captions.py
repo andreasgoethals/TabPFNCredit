@@ -199,7 +199,7 @@ def test_saved_project_figure_refreshes_consolidated_captions(tmp_path, monkeypa
 
 def test_saved_figure_refresh_respects_disable_env(tmp_path, monkeypatch):
     monkeypatch.setattr(gc, "PROJECT_ROOT", tmp_path)
-    monkeypatch.setenv("TABPFNCREDIT_AUTO_CAPTIONS", "0")
+    monkeypatch.setenv("CREDITRISKTFMBENCH_AUTO_CAPTIONS", "0")
     figure = tmp_path / "output" / "experiment0" / "figures" / "Experiment0" / "pd_heatmap_auc.pdf"
     figure.parent.mkdir(parents=True)
     figure.write_bytes(b"%PDF-1.4")

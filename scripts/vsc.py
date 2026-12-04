@@ -12,7 +12,7 @@ import uuid
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.utils.paths import discover_wice_project  # noqa: E402
+from src.utils.paths import discover_wice_project, project_in_allocation  # noqa: E402
 
 
 def project_directory() -> Path:
@@ -22,7 +22,7 @@ def project_directory() -> Path:
         shared = os.environ.get("TABPFN_PROJECT_ROOT", os.environ.get("VSC_PROJECT_ROOT", "")).strip()
         if not shared:
             raise SystemExit("The shared PROJECT root cannot be empty")
-        raw = str(Path(shared) / "TabPFNCredit")
+        raw = str(project_in_allocation(Path(shared)))
     else:
         found = discover_wice_project()
         raw = str(found) if found else ""
@@ -59,7 +59,7 @@ def main(arguments=None):
     if not repo.is_relative_to(data):
         raise SystemExit("The VSC checkout must reside on DATA")
     project = project_directory()
-    image_name = "tabpfncredit-runtime-20261029-cli-fixed.sif"
+    image_name = "creditrisktfmbench-runtime-20261029-cli-fixed.sif"
     default_results = project / "results"
     if revision:
         lock_name = "tfm-runtime.json" if tfm_revision else "revision-runtime.json"
@@ -82,7 +82,7 @@ def main(arguments=None):
     native = Path(os.environ["VSC_SCRATCH_LUSTRE1"]).resolve(strict=True)
     if scratch != native:
         raise SystemExit("This deployment uses wICE and native Lustre scratch")
-    parent = scratch / "tabpfncredit" / "launchers"
+    parent = scratch / "creditrisktfmbench" / "launchers"
     if not parent.resolve().is_relative_to(scratch):
         raise SystemExit("Launcher workspace escapes scratch")
     parent.mkdir(parents=True, exist_ok=True)

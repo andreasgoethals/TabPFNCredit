@@ -15,7 +15,7 @@ def storage(monkeypatch, tmp_path):
     ):
         monkeypatch.delenv(name, raising=False)
     repo = tmp_path / "data-tier" / "checkout"
-    project = tmp_path / "allocation" / "TabPFNCredit"
+    project = tmp_path / "allocation" / "CreditRiskTFMBench"
     scratch = tmp_path / "scratch"
     for directory in (repo, project, scratch):
         directory.mkdir(parents=True)
@@ -51,8 +51,8 @@ def test_wice_discovery_requires_a_unique_project(monkeypatch, storage):
     native = project.parent.parent
     monkeypatch.setenv("VSC_PROJECT_LUSTRE1", str(native))
     assert paths.staging_root() == project.resolve()
-    (native / "another-allocation" / "TabPFNCredit").mkdir(parents=True)
-    with pytest.raises(ValueError, match="Multiple TabPFNCredit"):
+    (native / "another-allocation" / "CreditRiskTFMBench").mkdir(parents=True)
+    with pytest.raises(ValueError, match="Multiple CreditRiskTFMBench"):
         paths.staging_root()
     monkeypatch.setenv("TABPFN_STAGING_ROOT", str(project))
     assert paths.staging_root() == project
@@ -98,7 +98,7 @@ def test_legacy_output_overrides_and_scratch_are_unchanged(monkeypatch, storage)
     monkeypatch.setenv("TABPFN_RESULTS_ROOT", "relative-results")
     assert paths.results_root() == Path("relative-results")
     monkeypatch.setenv("VSC_SCRATCH", str(scratch))
-    assert paths.cache_root() == scratch / "tabpfncredit" / "cache"
+    assert paths.cache_root() == scratch / "creditrisktfmbench" / "cache"
     monkeypatch.setenv("TABPFN_CACHE_ROOT", "relative-cache")
     assert paths.cache_root() == Path("relative-cache")
 
@@ -111,7 +111,7 @@ def test_new_alias_never_silently_falls_back(monkeypatch, storage, setting, kind
     if kind == "file":
         invalid_allocation = project.parent / "invalid"
         invalid_allocation.mkdir()
-        (invalid_allocation / "TabPFNCredit").write_text("not a directory")
+        (invalid_allocation / "CreditRiskTFMBench").write_text("not a directory")
         value = str(invalid_allocation)
     else:
         value = values[kind]

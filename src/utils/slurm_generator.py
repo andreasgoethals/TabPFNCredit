@@ -28,7 +28,7 @@ def _cache_root_bash() -> str:
     Caches are many tiny files; the project storage is inode-limited
     so the joblib folds cache goes to scratch for regenerable job I/O instead.
     """
-    return '"${VSC_SCRATCH:-/tmp}/tabpfncredit/cache"'
+    return '"${VSC_SCRATCH:-/tmp}/creditrisktfmbench/cache"'
 
 
 def _log_dir(experiment: str) -> str:
@@ -36,7 +36,7 @@ def _log_dir(experiment: str) -> str:
 
     Returned as an ABSOLUTE literal path: SLURM does not expand env vars in
     ``#SBATCH --output`` / ``--error``. The repo lives at
-    ``$VSC_DATA/TabPFNCredit``, so experiment logs stay under its ``output/`` directory.
+    ``$VSC_DATA/CreditRiskTFMBench``, so experiment logs stay under its ``output/`` directory.
     """
     return f"{_REPO_ROOT}/output/{experiment.lower()}/logs"
 
@@ -290,9 +290,11 @@ def _prologue(*, cluster: str, partition: str) -> str:
 
         # Activate the project's Python env. Prefer a plain ``python -m venv``
         # at the repo root (absolute path baked in at generation time) and
-        # fall back to a conda env named ``tabpfncreditvenv`` if that's what
+        # fall back to a conda env named ``creditrisktfmbenchvenv`` if that's what
         # you set up.
-        if [ -f "{_REPO_ROOT}/tabpfncreditvenv/bin/activate" ]; then
+        if [ -f "{_REPO_ROOT}/creditrisktfmbenchvenv/bin/activate" ]; then
+            source "{_REPO_ROOT}/creditrisktfmbenchvenv/bin/activate"
+        elif [ -f "{_REPO_ROOT}/tabpfncreditvenv/bin/activate" ]; then
             source "{_REPO_ROOT}/tabpfncreditvenv/bin/activate"
         elif command -v conda >/dev/null 2>&1 || [ -d "${{VSC_DATA}}/miniforge3" ] || [ -d "${{VSC_DATA}}/miniconda3" ]; then
             if [ -d "${{VSC_DATA}}/miniforge3" ]; then
@@ -300,10 +302,11 @@ def _prologue(*, cluster: str, partition: str) -> str:
             else
                 source "${{VSC_DATA}}/miniconda3/etc/profile.d/conda.sh"
             fi
-            conda activate tabpfncreditvenv 2>/dev/null || conda activate TabPFNCredit
+            conda activate creditrisktfmbenchvenv 2>/dev/null || conda activate CreditRiskTFMBench 2>/dev/null || \\
+                conda activate tabpfncreditvenv 2>/dev/null || conda activate TabPFNCredit
             export LD_LIBRARY_PATH="${{CONDA_PREFIX}}/lib:${{LD_LIBRARY_PATH:-}}"
         else
-            echo "ERROR: no Python env found (looked for tabpfncreditvenv venv and conda)." >&2
+            echo "ERROR: no Python env found (looked for creditrisktfmbenchvenv venv and conda)." >&2
             exit 1
         fi"""
     )
@@ -353,7 +356,7 @@ def _sbatch_header(
         mem_mb = int(spec.mem_per_gpu_mb * cpus / spec.cpus_per_gpu)
 
     lines = [
-        f"#SBATCH --job-name=tabpfncredit_{job_name}",
+        f"#SBATCH --job-name=creditrisktfmbench_{job_name}",
         f"#SBATCH --clusters={spec.cluster}",
         f"#SBATCH --partition={eligible}",
         "#SBATCH --nodes=1",
@@ -401,7 +404,7 @@ def _python_invocation(experiment: str, partition_key: str, plan_path: Path) -> 
         export TABPFN_CACHE_ROOT={_cache_root_bash()}
         mkdir -p "${{TABPFN_RESULTS_ROOT}}" "${{TABPFN_CACHE_ROOT}}"
 
-        tabpfncredit slurm-task \\
+        python -m src.utils.cli slurm-task \\
             --experiment {experiment} \\
             --partition {partition_key} \\
             --array-id "${{SLURM_ARRAY_TASK_ID}}" \\
@@ -428,7 +431,8 @@ def _container_settings() -> Optional[dict[str, str]]:
         shared = os.environ[shared_key].strip() if shared_key else ""
         if shared_key and not shared:
             raise ValueError(f"{shared_key} must name an existing shared PROJECT root")
-        staging = str(PurePosixPath(shared) / "TabPFNCredit") if shared else ""
+        from .paths import project_in_allocation
+        staging = project_in_allocation(Path(shared)).as_posix() if shared else ""
     settings = {
         "TABPFN_VSC_PROFILE": "container",
         "TABPFN_STAGING_ROOT": staging,
@@ -514,7 +518,7 @@ def _container_prologue(settings: dict[str, str], cluster: str, n_gpus: int,
         [[ "$VSC_SCRATCH" = "$NATIVE_SCRATCH" && -d "$NATIVE_SCRATCH" && -w "$NATIVE_SCRATCH" ]] || fail "Scratch must be writable and native to {cluster}"
         within "$TABPFN_STAGING_ROOT" "$NATIVE_SCRATCH" && fail "Persistent PROJECT storage cannot reside on scratch"
         [[ -n "${{SLURM_JOB_ID:-}}" && -n "${{SLURM_ARRAY_TASK_ID:-}}" ]] || fail "Run generated jobs through Slurm"
-        WORK_PARENT="$(readlink -m "$NATIVE_SCRATCH/tabpfncredit/workspaces")"
+        WORK_PARENT="$(readlink -m "$NATIVE_SCRATCH/creditrisktfmbench/workspaces")"
         within "$WORK_PARENT" "$NATIVE_SCRATCH" || fail "Workspace directory escapes native scratch"
         mkdir -p "$WORK_PARENT"
         WORK_PARENT="$(readlink -e "$WORK_PARENT")"
@@ -610,7 +614,7 @@ def _container_invocation(experiment: str, partition_key: str, plan_path: Path,
         python3 - "$WORKSPACE" "$NATIVE_SCRATCH" "$REPO_ROOT" "$SLURM_JOB_ID" "$SLURM_ARRAY_TASK_ID" <<'PY'
         import json, pathlib, shutil, sys
         workspace, root, repo = (pathlib.Path(p).resolve() for p in sys.argv[1:4])
-        parent = (root / 'tabpfncredit/workspaces').resolve()
+        parent = (root / 'creditrisktfmbench/workspaces').resolve()
         receipt = repo / 'output/{experiment.lower()}/manifests/publications' / (sys.argv[4] + '_' + sys.argv[5] + '.json')
         record = json.loads(receipt.read_text())
         assert record['status'] == 'published' and pathlib.Path(record['workspace']).resolve() == workspace
@@ -881,7 +885,7 @@ def _replicate_small_data(by_partition: dict, *, log) -> bool:
     replicas traverse the work in different orders (rotation + reversal), so
     queues eat the list from different ends and meet in the middle. Races on
     the same point are harmless: result writes are atomic, a lost packed
-    update is re-detected as missing by the next ``tabpfncredit resubmit``.
+    update is re-detected as missing by the next ``creditrisktfmbench resubmit``.
 
     Each method retains its assigned processor across all dataset sizes.
     """
@@ -930,7 +934,7 @@ def _replicate_small_data(by_partition: dict, *, log) -> bool:
     if n_added:
         log.warning(
             "slurm-generate: AGGRESSIVE replication copied small-data points to "
-            "%s (runtime skip-if-done dedupes; run `tabpfncredit resubmit` once "
+            "%s (runtime skip-if-done dedupes; run `creditrisktfmbench resubmit` once "
             "more after completion to mop up any raced packed points).",
             ", ".join(f"{p}:+{n}" for p, n in n_added.items()),
         )

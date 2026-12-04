@@ -13,7 +13,7 @@ profile=${6:-${SLURM_SUBMIT_DIR:-$(cd "$(dirname "$0")/.." && pwd)}/config/vsc/c
 [[ $gpu_root == "$(realpath -e "${VSC_PROJECT_GPFS1:?}")"/* && $gpu_root != "$source_root" ]]
 [[ $output == "$source_root"/* && $image == "$source_root"/runtimes/*.sif && $hf == "$source_root"/checkpoints/* ]]
 mkdir -p "$gpu_root"
-files=$(mktemp "${TMPDIR:-/tmp}/tabpfncredit-stage.XXXXXXXX")
+files=$(mktemp "${TMPDIR:-/tmp}/creditrisktfmbench-stage.XXXXXXXX")
 trap 'rm -f -- "$files"' EXIT
 python3 - "$source_root" "$output" "$image" "$hf" "$profile" > "$files" <<'PY'
 import hashlib

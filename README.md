@@ -1,4 +1,4 @@
-# TabPFNCredit
+# CreditRiskTFMBench
 
 **A benchmark of tabular foundation models for credit risk prediction**
 
@@ -32,19 +32,19 @@ Use Python 3.12. Install the project in a virtual environment and check which me
 
 ```bash
 python -m pip install -e ".[local]"
-tabpfncredit doctor
-tabpfncredit list --show-profile
+creditrisktfmbench doctor
+creditrisktfmbench list --show-profile
 ```
 
-Each experiment has its own dataset, method and training settings under `config/`. TabPFNCredit prepares the credit datasets and evaluates predictions. TALENT supplies model fitting, prediction and the registered method settings. Experiment 1 uses the configured tuning budget for methods that support a search. With the processed German Credit data installed, a single local run looks like this.
+Each experiment has its own dataset, method and training settings under `config/`. CreditRiskTFMBench prepares the credit datasets and evaluates predictions. TALENT supplies model fitting, prediction and the registered method settings. Experiment 1 uses the configured tuning budget for methods that support a search. With the processed German Credit data installed, a single local run looks like this.
 
 ```bash
-tabpfncredit experiment Experiment1 --task pd --dataset 0008.german --method LogReg
+creditrisktfmbench experiment Experiment1 --task pd --dataset 0008.german --method LogReg
 ```
 
 [Experiment configurations](config/) · [TALENT](https://github.com/LAMDA-Tabular/TALENT) · [Environment requirements](pyproject.toml) · [Cluster execution](VSC_RUN.md)
 
-For learning curves, `tabpfncredit context-plan` saves nested training samples with a fixed test panel in each outer fold. For the default-prevalence experiment, `tabpfncredit prevalence-plan` keeps the nondefaults and progressively reduces the defaults in both training and evaluation. Both experiments use five outer folds and fixed model settings. Preview the full study with `tabpfncredit experiment Experiment2 --no-submit` or `tabpfncredit experiment Experiment3 --no-submit`. The two reference methods and the per-track foundation-model selection are shared. Use `tabpfncredit curve-point --help` to run a single setting. The row plans are saved under `output/<experiment>/manifests/` and each result records its plan fingerprint, actual row counts and score. [Context sampling settings](config/experiment2/context.yaml) · [Prevalence settings](config/experiment3/training.yaml)
+For learning curves, `creditrisktfmbench context-plan` saves nested training samples with a fixed test panel in each outer fold. For the default-prevalence experiment, `creditrisktfmbench prevalence-plan` keeps the nondefaults and progressively reduces the defaults in both training and evaluation. Both experiments use five outer folds and fixed model settings. Preview the full study with `creditrisktfmbench experiment Experiment2 --no-submit` or `creditrisktfmbench experiment Experiment3 --no-submit`. The two reference methods and the per-track foundation-model selection are shared. Use `creditrisktfmbench curve-point --help` to run a single setting. The row plans are saved under `output/<experiment>/manifests/` and each result records its plan fingerprint, actual row counts and score. [Context sampling settings](config/experiment2/context.yaml) · [Prevalence settings](config/experiment3/training.yaml)
 
 ## Analyse archived and new runs together
 

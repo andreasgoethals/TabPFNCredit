@@ -1,6 +1,6 @@
 #!/bin/bash -l
 # ============================================================================
-# run_all_experiments.sh -- chain every TabPFNCredit experiment on the VSC
+# run_all_experiments.sh -- chain every CreditRiskTFMBench experiment on the VSC
 # ============================================================================
 #
 # Compatibility orchestrator for an already validated deployment. It submits
@@ -22,7 +22,7 @@
 # Under the hood
 # --------------
 # For each requested experiment, the script invokes
-# ``tabpfncredit experiment <NAME>`` which:
+# ``creditrisktfmbench experiment <NAME>`` which:
 #   1. Reads the experiment's YAML configs.
 #   2. Auto-preprocesses any dataset that is missing under data/processed.
 #   3. Creates a unique run directory under scripts/<Experiment>/_generated/.
@@ -51,20 +51,20 @@ cd "${REPO_ROOT}"
 
 # VSC dependencies live in the immutable PROJECT image; Slurm RPCs run on host.
 if [ -n "${VSC_DATA:-}" ] && [ "${TABPFN_VSC_PROFILE:-container}" != legacy ]; then
-    tabpfncredit() { bash "${REPO_ROOT}/scripts/vsc.sh" "$@"; }
+    creditrisktfmbench() { bash "${REPO_ROOT}/scripts/vsc.sh" "$@"; }
 fi
 
 # ----------------------------------------------------------------------------
-# Make sure the `tabpfncredit` console script is on PATH.
+# Make sure the `creditrisktfmbench` console script is on PATH.
 #
 # If you ran this in a fresh shell that hasn't activated the project venv,
 # we set it up for you: on an HPC cluster we load the Python toolchain
 # module (the venv's interpreter links against it), then activate the
 # venv at the repo root. Override the module names by exporting
 # TABPFN_CLUSTER_MODULE / TABPFN_PYTHON_MODULE before running. If the venv
-# is already active (tabpfncredit found) we touch nothing.
+# is already active (creditrisktfmbench found) we touch nothing.
 # ----------------------------------------------------------------------------
-if ! command -v tabpfncredit >/dev/null 2>&1; then
+if ! command -v creditrisktfmbench >/dev/null 2>&1; then
     if command -v module >/dev/null 2>&1; then
         # Plain `module purge` (NOT --force) keeps the sticky cluster module.
         module purge 2>/dev/null || true
@@ -77,16 +77,21 @@ if ! command -v tabpfncredit >/dev/null 2>&1; then
             module load "${TABPFN_CLUSTER_MODULE}" && module load "${PYMOD}"
         fi
     fi
-    if [ -f "${REPO_ROOT}/tabpfncreditvenv/bin/activate" ]; then
+    if [ -f "${REPO_ROOT}/creditrisktfmbenchvenv/bin/activate" ]; then
         # shellcheck disable=SC1091
+        source "${REPO_ROOT}/creditrisktfmbenchvenv/bin/activate"
+    elif [ -f "${REPO_ROOT}/tabpfncreditvenv/bin/activate" ]; then
         source "${REPO_ROOT}/tabpfncreditvenv/bin/activate"
     fi
 fi
 
-if ! command -v tabpfncredit >/dev/null 2>&1; then
-    echo "ERROR: 'tabpfncredit' is not on PATH and could not be auto-activated." >&2
+if ! command -v creditrisktfmbench >/dev/null 2>&1 && command -v tabpfncredit >/dev/null 2>&1; then
+    creditrisktfmbench() { tabpfncredit "$@"; }
+fi
+if ! command -v creditrisktfmbench >/dev/null 2>&1; then
+    echo "ERROR: 'creditrisktfmbench' is not on PATH and could not be auto-activated." >&2
     echo "Activate your environment first, e.g.:" >&2
-    echo "    source ${REPO_ROOT}/tabpfncreditvenv/bin/activate" >&2
+    echo "    source ${REPO_ROOT}/creditrisktfmbenchvenv/bin/activate" >&2
     echo "For a new VSC deployment, prepare the PROJECT container described in VSC_RUN.md." >&2
     exit 1
 fi
@@ -101,7 +106,7 @@ else
 fi
 
 # ----------------------------------------------------------------------------
-# tabpfncredit's `experiment` command auto-detects "am I on VSC?" and runs
+# creditrisktfmbench's `experiment` command auto-detects "am I on VSC?" and runs
 # sbatch when on VSC. Each invocation prints "Final job id (chain): A:B:C"
 # so we can pull that out and pass to --after on the next call.
 # ----------------------------------------------------------------------------
@@ -115,9 +120,9 @@ for EXP in "${EXPERIMENTS[@]}"; do
     echo "============================================================"
 
     if [ -n "${PREV_JOB}" ]; then
-        OUTPUT=$(tabpfncredit experiment "${EXP}" --after "${PREV_JOB}")
+        OUTPUT=$(creditrisktfmbench experiment "${EXP}" --after "${PREV_JOB}")
     else
-        OUTPUT=$(tabpfncredit experiment "${EXP}")
+        OUTPUT=$(creditrisktfmbench experiment "${EXP}")
     fi
     echo "${OUTPUT}"
 

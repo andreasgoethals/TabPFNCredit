@@ -17,6 +17,7 @@ from src.methods.method_metrics import enrich_lgd_metrics
 from src.methods.method_runner import _build_talent_args, _file_digest, _fold_inputs
 from src.methods.runtime_profile import get_profile
 from src.utils.config_reader import get_config_dir, load_config
+from src.utils.file_hash import curve_source_identity
 from src.utils.paths import find_processed_dir, writable_results
 
 
@@ -185,7 +186,7 @@ def run_curve_point(plan_path, method, fold, *, draw=1, context=None, prevalence
               "context_rows": len(train), "test_rows": len(test), "validation_rows": 0,
               "default_prevalence": None if prevalence_bps is None else prevalence_bps / 10000,
               "split_seed": seed, "model_seed": seed, "manifest_sha256": fingerprint}
-    with TemporaryDirectory(prefix="tabpfncredit-curve-") as work:
+    with TemporaryDirectory(prefix="creditrisktfmbench-curve-") as work:
         args = _build_talent_args(
             method=method, seed=seed, is_regression=task == "lgd", save_path=Path(work),
             tune=False, n_trials=1, max_epoch=training["max_epochs"], batch_size=training["batch_size"],
@@ -195,7 +196,7 @@ def run_curve_point(plan_path, method, fold, *, draw=1, context=None, prevalence
             args.config["model"]["thread_count"] = int(os.environ["SLURM_CPUS_PER_TASK"])
         files = [Path(__file__), Path(inspect.getfile(_build_talent_args)), Path(inspect.getfile(TALENT.run)),
                  Path(inspect.getfile(spec.get_class()))]
-        model = {"code_sha256": [_digest(f) for f in files], "config": args.config,
+        model = {"code_sha256": [curve_source_identity(_digest(f)) for f in files], "config": args.config,
                  "backend_version": spec.backend_version(), "device": str(args.device),
                  "hardware": hardware, "torch": str(torch.__version__),
                  "runtime_image": os.environ.get("TABPFN_CURVE_IMAGE_SHA256")}

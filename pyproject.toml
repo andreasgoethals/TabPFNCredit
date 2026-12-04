@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "tabpfncredit"
+name = "creditrisktfmbench"
 version = "0.3.0"
 description = "A tabular foundation-model benchmark for probability of default and loss given default."
 readme = "README.md"
@@ -164,12 +164,14 @@ tabfm = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/andreasgoethals/TabPFNCredit"
-Issues = "https://github.com/andreasgoethals/TabPFNCredit/issues"
-Documentation = "https://github.com/andreasgoethals/TabPFNCredit/blob/main/README.md"
+Homepage = "https://github.com/andreasgoethals/CreditRiskTFMBench"
+Issues = "https://github.com/andreasgoethals/CreditRiskTFMBench/issues"
+Documentation = "https://github.com/andreasgoethals/CreditRiskTFMBench/blob/main/README.md"
 Paper = "https://doi.org/10.48550/arXiv.2605.18147"
 
 [project.scripts]
+creditrisktfmbench = "src.utils.cli:app"
+# Existing installations and published reproduction commands.
 tabpfncredit = "src.utils.cli:app"
 
 # ----------------------------------------------------------------------------
@@ -209,7 +211,7 @@ extend-exclude = """
     notebooks
   | vsc-library
   | venv
-  | tabpfncreditvenv
+  | creditrisktfmbenchvenv
   | \\.cache
 )/
 """
@@ -218,7 +220,7 @@ extend-exclude = """
 line-length = 100
 target-version = "py310"
 extend-exclude = [
-    "vsc-library", "venv", "tabpfncreditvenv", "notebooks",
+    "vsc-library", "venv", "creditrisktfmbenchvenv", "notebooks",
     "archive", "analysis", "output", "results", ".cache",
 ]
 

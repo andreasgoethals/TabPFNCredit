@@ -1,10 +1,10 @@
-"""TabPFNCredit command-line interface.
+"""CreditRiskTFMBench command-line interface.
 
 One entry point for everything that matters:
 
 ::
 
-    tabpfncredit experiment Experiment1 [--task pd|lgd]
+    creditrisktfmbench experiment Experiment1 [--task pd|lgd]
                                         [--dataset 0001.gmsc]
                                         [--method tabpfn_v3]
                                         [--no-submit]
@@ -23,7 +23,7 @@ What `experiment` does
    SLURM scripts under ``scripts/<Experiment>/_generated/`` and ``sbatch``
    them (unless ``--no-submit``). Summaries
    are NOT produced automatically: build the CSVs by opening the notebooks
-   (they refresh on run) or with ``tabpfncredit summarize --experiment <name>``.
+   (they refresh on run) or with ``creditrisktfmbench summarize --experiment <name>``.
 
 Helper commands
 ---------------
@@ -96,10 +96,10 @@ from src.utils.runtime_quiet import configure_quiet_runtime  # noqa: E402
 
 app = typer.Typer(
     add_completion=False,
-    help="TabPFNCredit: credit-risk tabular benchmarking on top of TALENT.",
+    help="CreditRiskTFMBench: credit-risk tabular benchmarking on top of TALENT.",
 )
 console = Console()
-logger = logging.getLogger("tabpfncredit")
+logger = logging.getLogger("creditrisktfmbench")
 
 
 @app.command("context-plan")
@@ -626,7 +626,7 @@ def _run_experiment_vsc(
     console.print(
         "[dim]Summaries are NOT auto-generated. Build the CSVs by opening the "
         "notebooks (they refresh on run) or with "
-        "`tabpfncredit summarize --experiment <name>`.[/dim]"
+        "`creditrisktfmbench summarize --experiment <name>`.[/dim]"
     )
 
     _record_host_jobs(jobs, after_job_id=after_job_id)
@@ -674,7 +674,7 @@ def cmd_experiment(
     """Run one experiment end-to-end.
 
     Local runs summarize synchronously. VSC runs submit SLURM arrays and leave
-    summary CSV generation to ``tabpfncredit summarize`` or the notebooks.
+    summary CSV generation to ``creditrisktfmbench summarize`` or the notebooks.
     """
     configure_quiet_runtime()
     if verbose:
@@ -860,7 +860,7 @@ def cmd_resubmit(
             jid = _sbatch(job.path)
             console.print(f"  [green]submitted[/green] {job.path.name} -> {jid}")
         console.print(
-            f"  [dim]when finished: `tabpfncredit summarize --experiment {exp}` "
+            f"  [dim]when finished: `creditrisktfmbench summarize --experiment {exp}` "
             f"(or just open the notebooks).[/dim]\n"
         )
 

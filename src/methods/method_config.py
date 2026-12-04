@@ -1,9 +1,9 @@
-"""TabPFNCredit method configuration -- thin layer over TALENT's registry.
+"""CreditRiskTFMBench method configuration -- thin layer over TALENT's registry.
 
 A thin layer over TALENT's own `MethodSpec` registry and `build_args` API,
 holding only what is **wrapper-specific**:
 
-* :class:`PreprocessingConfig`: TabPFNCredit policy defaults that differ from
+* :class:`PreprocessingConfig`: CreditRiskTFMBench policy defaults that differ from
   TALENT's stock defaults (e.g. ``cat_policy='ohe'`` for methods that
   forbid ``indices`` -- credit-risk categoricals are never ordinal).
 * :func:`derive_method_set`: build any subset (``DEEP_METHODS``,
@@ -54,7 +54,7 @@ MethodSet = Set[str]
 
 @dataclass(frozen=True)
 class PreprocessingConfig:
-    """TabPFNCredit defaults that differ from TALENT's stock defaults.
+    """CreditRiskTFMBench defaults that differ from TALENT's stock defaults.
 
     Rationale: credit-risk categoricals are never ordinal, so the wrapper
     opts for one-hot encoding by default whenever a method does **not**
@@ -252,7 +252,7 @@ def _is_missing(value: Any) -> bool:
 
 
 def apply_preprocessing_policies(args: Any, method: str, user_specified: Optional[dict] = None) -> None:
-    """Fill in TabPFNCredit's preferred defaults on ``args`` before calling TALENT.
+    """Fill in CreditRiskTFMBench's preferred defaults on ``args`` before calling TALENT.
 
     TALENT validates and enforces method preprocessing constraints itself
     (via :meth:`MethodSpec.validate_args`); this helper is reduced to

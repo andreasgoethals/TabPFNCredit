@@ -58,12 +58,16 @@ def submit(manifest, root, *, after=None, check=False):
                                                  os.environ.get("TABPFN_CURVE_WORKERS", "160"))))
         if workers < 1:
             raise ValueError("TABPFN_CURVE_WORKERS must be positive.")
-        name = f"tabpfncredit_{plan['experiment'].lower()}_{device}"
+        name = f"creditrisktfmbench_{plan['experiment'].lower()}_{device}"
         for item in plan["entries"]:
             if item["device"] == device and file_hash(native_root / item["plan"]) != item["fingerprint"]:
                 raise ValueError(f"Staged row plan differs on {cluster}: {item['plan']}")
         fingerprint = hashlib.sha256(f"{manifest.stem}/{revision}/{image_sha}/{device}/{workers}".encode()).hexdigest()
-        tag = "tabpfncredit-curves-" + fingerprint
+        tag = "creditrisktfmbench-curves-" + fingerprint
+        prior_tag = "tabpfncredit-curves-" + fingerprint
+        allocation = manifest.parent / f"{manifest.stem}-{device}.launch"
+        if allocation.is_file() and allocation.read_text().strip() == prior_tag:
+            tag = prior_tag
         done = native_manifest.parent / "workers" / fingerprint
         done.mkdir(parents=True, exist_ok=True)
         # The largest prevalence fits need more host memory than eight B200 host cores provide.

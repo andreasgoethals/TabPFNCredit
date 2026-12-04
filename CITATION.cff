@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "Please cite the accompanying paper when reporting results from this benchmark."
-title: "TabPFNCredit: benchmarking tabular foundation models for probability of default and loss given default"
+title: "CreditRiskTFMBench: benchmarking tabular foundation models for probability of default and loss given default"
 type: software
 authors:
   - family-names: Goethals
@@ -8,7 +8,7 @@ authors:
     email: andreas.goethals@kuleuven.be
     affiliation: "KU Leuven"
     orcid: "https://orcid.org/0009-0001-5203-1306"
-repository-code: "https://github.com/andreasgoethals/TabPFNCredit"
+repository-code: "https://github.com/andreasgoethals/CreditRiskTFMBench"
 license: MIT
 version: 0.3.0
 date-released: 2026-09-18

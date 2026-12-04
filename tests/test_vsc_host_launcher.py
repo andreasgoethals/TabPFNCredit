@@ -17,7 +17,7 @@ def test_host_submission_boundary(tmp_path, monkeypatch, preview):
     (repo / "scripts").mkdir(parents=True)
     (project / "runtimes").mkdir(parents=True)
     scratch.mkdir()
-    image = project / "runtimes/tabpfncredit-runtime-20261029-cli-fixed.sif"
+    image = project / "runtimes/creditrisktfmbench-runtime-20261029-cli-fixed.sif"
     image.touch()
     job = repo / "scripts/job.slurm"
     job.touch()
@@ -45,6 +45,6 @@ def test_host_submission_boundary(tmp_path, monkeypatch, preview):
     args = ["experiment", "Experiment0", "--no-submit" if preview else "--submit"]
     assert host.main(args) == 0
     assert len(calls) == (1 if preview else 2)
-    assert not (scratch / "tabpfncredit").exists()
+    assert not (scratch / "creditrisktfmbench").exists()
     receipts = list((repo / "output/manifests/submissions").glob("*.receipt.json"))
     assert len(receipts) == (0 if preview else 1)

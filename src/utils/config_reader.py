@@ -1,6 +1,6 @@
 # src/utils/config_reader.py
 """
-Unified YAML configuration loader for TabPFNCredit experiments.
+Unified YAML configuration loader for CreditRiskTFMBench experiments.
 
 Each experiment under ``config/experimentN/`` defines its settings in YAML:
 

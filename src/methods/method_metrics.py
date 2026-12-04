@@ -1,4 +1,4 @@
-"""Credit-risk metrics for TabPFNCredit (wrapper-specific layer over TALENT).
+"""Credit-risk metrics for CreditRiskTFMBench (wrapper-specific layer over TALENT).
 
 What this module does
 ---------------------

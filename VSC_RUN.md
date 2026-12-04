@@ -1,4 +1,4 @@
-# Running TabPFNCredit on wICE
+# Running CreditRiskTFMBench on wICE
 
 The cluster checkout supplies the experiment code. Each job runs that code in a versioned Apptainer image and writes its numerical results to persistent storage. Use `main` on the workstation, GitHub and the cluster. Before updating the checkout with `git pull --ff-only`, check that it is clean and that running, queued or recoverable jobs have finished using the old source and plans. [Project instructions](AGENTS.md) · [Research repository template](https://github.com/andreasgoethals/0.-Template/blob/5bfd08215091b1e03f6c78a8ddfbbb1390afd9bd/docs/TEMPLATE.md)
 
@@ -8,13 +8,13 @@ On Windows, renew the VSC SSH certificate in PowerShell with `step ssh login --c
 
 | Storage | What belongs there |
 |---|---|
-| DATA, `$VSC_DATA/TabPFNCredit` | Git checkout, configurations, generated Slurm plans, job logs, submission and publication receipts. |
-| Lustre PROJECT, project-specific `TabPFNCredit/` | Datasets, checkpoints, versioned SIFs under `runtimes/` and retained numerical results. Use `TABPFN_STAGING_ROOT` to select an allocation explicitly. |
-| Native wICE scratch, `$VSC_SCRATCH_LUSTRE1/tabpfncredit/` | Job-owned workspaces and temporary caches. Failed jobs can retain evidence or recoverable work here. |
+| DATA, `$VSC_DATA/CreditRiskTFMBench` | Git checkout, configurations, generated Slurm plans, job logs, submission and publication receipts. |
+| Lustre PROJECT, project-specific `CreditRiskTFMBench/` | Datasets, checkpoints, versioned SIFs under `runtimes/` and retained numerical results. Use `TABPFN_STAGING_ROOT` to select an allocation explicitly. |
+| Native wICE scratch, `$VSC_SCRATCH_LUSTRE1/creditrisktfmbench/` | Job-owned workspaces and temporary caches. Failed jobs can retain evidence or recoverable work here. |
 
 Check byte and file-count quotas with `myquota` before staging weights or results. Maintain a verified independent copy of irreplaceable assets. Use the login service for inspection and submission, and Slurm allocations for model runs and computational debugging. [VSC storage guide](https://docs.vscentrum.be/leuven/tier2_hardware/parallel_filesystems.html)
 
-The host launcher uses `TABPFN_STAGING_ROOT` when set. Otherwise it accepts an explicit allocation root (see [Site overrides](#site-overrides)), or discovers the single existing `TabPFNCredit/` directory in the account's wICE PROJECT allocations. If several match, set the exact root. Set `TABPFN_SLURM_ACCOUNT` to charge a specific allocation. Otherwise Slurm uses `SBATCH_ACCOUNT` or the site's default account.
+The host launcher uses `TABPFN_STAGING_ROOT` when set. Otherwise it accepts an explicit allocation root (see [Site overrides](#site-overrides)), or discovers the single existing `CreditRiskTFMBench/` directory in the account's wICE PROJECT allocations. If several match, set the exact root. Set `TABPFN_SLURM_ACCOUNT` to charge a specific allocation. Otherwise Slurm uses `SBATCH_ACCOUNT` or the site's default account.
 
 ## Select the experiment environment
 
@@ -94,7 +94,7 @@ Inspect CPU and MaxRSS for the job steps and GPU memory messages in worker stder
 
 ### Train-only curves on B200 and CPU workers
 
-Prepare the processed datasets, then use `tabpfncredit context-plan` and `tabpfncredit prevalence-plan` to write the row plans. The default destination follows `TABPFN_RESULTS_ROOT`. TabPFN-3.5, CatBoost and logistic or linear regression are fixed reference methods. The [methods configuration](config/experiment2/methods.yaml) also accepts two foundation models selected from Experiment 1 for each track. Experiment 3 takes the PD selection. Run `tabpfncredit experiment Experiment2 --no-submit` and the corresponding Experiment 3 command to freeze each workload. Before the model selection, previews show the total planned fits; a method filter such as `--method tabpfn_v3_5` can freeze an individual reference method.
+Prepare the processed datasets, then use `creditrisktfmbench context-plan` and `creditrisktfmbench prevalence-plan` to write the row plans. The default destination follows `TABPFN_RESULTS_ROOT`. TabPFN-3.5, CatBoost and logistic or linear regression are fixed reference methods. The [methods configuration](config/experiment2/methods.yaml) also accepts two foundation models selected from Experiment 1 for each track. Experiment 3 takes the PD selection. Run `creditrisktfmbench experiment Experiment2 --no-submit` and the corresponding Experiment 3 command to freeze each workload. Before the model selection, previews show the total planned fits; a method filter such as `--method tabpfn_v3_5` can freeze an individual reference method.
 
 Both experiments run on Mindwell. CatBoost and the regression baselines use the Granite Rapids CPU partition (`batch_graniterapids`). Foundation models use `gpu_b200`. Both partitions read the same row plans, processed arrays and image from GPFS. Build the versioned SIF in a CPU allocation with `scripts/build_curve_runtime.sh BASE_IMAGE BASE_SHA256 TALENT_COMMIT OUTPUT_IMAGE`. In a transfer allocation, run `scripts/stage_curve_inputs.sh LUSTRE_PROJECT GPFS_PROJECT OUTPUT_ROOT IMAGE HF_HOME config/vsc/curve-runtime.json` to stage the selected methods’ inputs and verify them against the Lustre source.
 
@@ -106,4 +106,4 @@ Each worker writes and validates its assigned fits individually. Repeating the l
 
 ### Site overrides
 
-`TABPFN_STAGING_ROOT` names the complete project-specific directory. Alternatively, `TABPFN_PROJECT_ROOT` or `VSC_PROJECT_ROOT` names an allocation root beneath which the launcher expects `TabPFNCredit/`. A revision `TABPFN_RESULTS_ROOT` must resolve to a suitable PROJECT path distinct from the paper results. The container profile binds the project inputs and model cache, uses a versioned PROJECT SIF and runs offline. `TABPFN_CONTAINER_PYTHON` and `TABPFN_APPTAINER_MODULE` select the image interpreter and site module when required. The historical `legacy` profile and `TABPFN_CACHE_ROOT` remain available for earlier deployments.
+`TABPFN_STAGING_ROOT` names the complete project-specific directory. Alternatively, `TABPFN_PROJECT_ROOT` or `VSC_PROJECT_ROOT` names an allocation root beneath which the launcher expects `CreditRiskTFMBench/`. A revision `TABPFN_RESULTS_ROOT` must resolve to a suitable PROJECT path distinct from the paper results. The container profile binds the project inputs and model cache, uses a versioned PROJECT SIF and runs offline. `TABPFN_CONTAINER_PYTHON` and `TABPFN_APPTAINER_MODULE` select the image interpreter and site module when required. The historical `legacy` profile and `TABPFN_CACHE_ROOT` remain available for earlier deployments.

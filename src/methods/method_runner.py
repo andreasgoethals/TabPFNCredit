@@ -1,4 +1,4 @@
-"""TALENT method runner for TabPFNCredit -- now powered by ``TALENT.run()``.
+"""TALENT method runner for CreditRiskTFMBench -- now powered by ``TALENT.run()``.
 
 Built on TALENT's typed :class:`~TALENT.api.RunResult` and
 :func:`~TALENT.api.run`, this module does only what is **wrapper-specific**:

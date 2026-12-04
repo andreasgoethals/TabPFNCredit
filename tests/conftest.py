@@ -1,4 +1,4 @@
-"""Shared pytest fixtures for TabPFNCredit.
+"""Shared pytest fixtures for CreditRiskTFMBench.
 
 Synthesises tiny PD / LGD datasets so tests run in < 5 seconds and never
 depend on the real credit-risk data being checked into the repo.

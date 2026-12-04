@@ -5,7 +5,7 @@
 # Run this ONCE on a machine WITH internet (typically your local workstation).
 # It downloads every tabular-foundation-model checkpoint the benchmark needs
 # into a single, self-contained ``checkpoints/`` folder. You then upload that
-# folder to the VSC (``$VSC_DATA/TabPFNCredit/checkpoints/``) where the compute
+# folder to the VSC (``$VSC_DATA/CreditRiskTFMBench/checkpoints/``) where the compute
 # nodes -- which have NO outbound internet -- read it OFFLINE.
 #
 #   python -m src.utils.fetch_weights            # download everything
@@ -260,7 +260,7 @@ def _url_download(url: str, out_path: Path, *, attempts: int = 6, backoff: float
     last_status = None
     for attempt in range(attempts):
         req = urllib.request.Request(
-            url, headers={"User-Agent": "Mozilla/5.0 tabpfncredit-fetch/1.0"})
+            url, headers={"User-Agent": "Mozilla/5.0 creditrisktfmbench-fetch/1.0"})
         with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310 (trusted URL)
             last_status = resp.status
             # 202 = figshare is still preparing the file; wait and retry.
@@ -381,7 +381,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     specs = [s for s in _build_specs() if _selected(s, honor_opt_in=not args.list)]
 
     print("=" * 74)
-    print(f"TabPFNCredit weight fetcher -> {checkpoints}")
+    print(f"CreditRiskTFMBench weight fetcher -> {checkpoints}")
     print("=" * 74)
     if args.list:
         for s in specs:

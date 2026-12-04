@@ -9,12 +9,12 @@
 # Run this ONCE on the VSC after you have:
 #   1. Downloaded weights locally with `python -m src.utils.fetch_weights`, and
 #   2. Uploaded the resulting `checkpoints/` folder to EITHER this repo's root
-#      (`$VSC_DATA/TabPFNCredit/checkpoints/`) or the shared project storage
+#      (`$VSC_DATA/CreditRiskTFMBench/checkpoints/`) or the shared project storage
 #      (`$TABPFN_STAGING_ROOT/checkpoints/`). This script auto-detects
 #      which one is populated (repo first, then project storage); override the
 #      location with `TABPFN_CHECKPOINTS_DIR=/path/to/checkpoints`.
 #
-#   cd "$VSC_DATA/TabPFNCredit"
+#   cd "$VSC_DATA/CreditRiskTFMBench"
 #   bash scripts/setup_vsc_checkpoints.sh
 #
 # What it does
@@ -57,7 +57,7 @@ else
 fi
 ASSETS="$CKPT/talent_assets"
 
-echo "=== TabPFNCredit checkpoint provisioning ==="
+echo "=== CreditRiskTFMBench checkpoint provisioning ==="
 echo "repo:        $REPO_ROOT"
 echo "checkpoints: $CKPT"
 
@@ -71,8 +71,10 @@ fi
 module purge 2>/dev/null || true
 : "${TABPFN_PYTHON_MODULE:=Python/3.12.3-GCCcore-13.3.0}"
 module load "${TABPFN_PYTHON_MODULE}" 2>/dev/null || true
-if [ -f "$REPO_ROOT/tabpfncreditvenv/bin/activate" ]; then
+if [ -f "$REPO_ROOT/creditrisktfmbenchvenv/bin/activate" ]; then
     # shellcheck disable=SC1091
+    source "$REPO_ROOT/creditrisktfmbenchvenv/bin/activate"
+elif [ -f "$REPO_ROOT/tabpfncreditvenv/bin/activate" ]; then
     source "$REPO_ROOT/tabpfncreditvenv/bin/activate"
 fi
 

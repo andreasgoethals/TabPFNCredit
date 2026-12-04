@@ -216,7 +216,7 @@ def test_execute_notebook_disables_per_save_caption_refresh(tmp_path, monkeypatc
         out_dir=out_dir,
     )
 
-    assert seen["env"]["TABPFNCREDIT_AUTO_CAPTIONS"] == "0"
+    assert seen["env"]["CREDITRISKTFMBENCH_AUTO_CAPTIONS"] == "0"
     assert executed == out_dir / nb.name
 
 

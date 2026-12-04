@@ -76,7 +76,7 @@ def _rename_finite_kwarg(fn):
 
     wrapper.__name__ = getattr(fn, "__name__", "validator")
     wrapper.__doc__ = getattr(fn, "__doc__", None)
-    wrapper._tabpfncredit_compat = True          # so we never double-wrap
+    wrapper._creditrisktfmbench_compat = True          # so we never double-wrap
     return wrapper
 
 
@@ -98,7 +98,7 @@ def install_sklearn_finite_kwarg_shim() -> bool:
     patched = False
     for name in _VALIDATOR_NAMES:
         fn = getattr(skv, name, None)
-        if fn is None or getattr(fn, "_tabpfncredit_compat", False):
+        if fn is None or getattr(fn, "_creditrisktfmbench_compat", False):
             continue
         try:
             params = inspect.signature(fn).parameters

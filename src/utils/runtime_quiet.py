@@ -76,7 +76,7 @@ def configure_quiet_runtime() -> None:
     #      runner additionally sets verbose=-1 on the model itself. ----
     try:
         import lightgbm as lgb
-        _silent = logging.getLogger("tabpfncredit.lightgbm")
+        _silent = logging.getLogger("creditrisktfmbench.lightgbm")
         _silent.setLevel(logging.ERROR)
         _silent.propagate = False
         lgb.register_logger(_silent)

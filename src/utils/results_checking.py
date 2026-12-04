@@ -1,4 +1,4 @@
-"""Results auditing for TabPFNCredit — completeness, integrity & sanity checks.
+"""Results auditing for CreditRiskTFMBench — completeness, integrity & sanity checks.
 
 This is the backing module for the **Results_Checking** notebook: all logic
 lives here, the notebook is a thin viewer (``from src.utils.results_checking

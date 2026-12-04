@@ -1,4 +1,4 @@
-"""Central filesystem-path resolution for TabPFNCredit.
+"""Central filesystem-path resolution for CreditRiskTFMBench.
 
 Lookup policy (matches the project's storage layout on the HPC cluster):
 
@@ -16,7 +16,7 @@ Lookup policy (matches the project's storage layout on the HPC cluster):
 
 ``$TABPFN_STAGING_ROOT`` keeps its legacy meaning: the exact project directory.
 Alternatively, ``$TABPFN_PROJECT_ROOT`` or ``$VSC_PROJECT_ROOT`` selects a shared
-allocation; ``TabPFNCredit`` is appended. Explicit new roots must exist. Without
+allocation; ``CreditRiskTFMBench`` is appended. Explicit new roots must exist. Without
 these settings a legacy run uses the unique project directory on wICE, or local storage.
 
 The opt-in ``TABPFN_VSC_PROFILE=container`` validates selected datasets and
@@ -34,6 +34,15 @@ from typing import List, Optional
 # Repo root: <repo>/src/utils/paths.py -> parents[2] == <repo>.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
+def project_in_allocation(root: Path) -> Path:
+    """Prefer the current storage name, including on an allocation with a legacy checkout."""
+    current = root / "CreditRiskTFMBench"
+    previous = root / "TabPFNCredit"
+    if not current.exists() and not current.is_symlink() and previous.is_dir():
+        return previous
+    return current
+
+
 def discover_wice_project() -> Optional[Path]:
     """Find this project's existing directory within the user's wICE allocations."""
     native = os.environ.get("VSC_PROJECT_LUSTRE1")
@@ -42,9 +51,10 @@ def discover_wice_project() -> Optional[Path]:
     root = Path(native)
     if not root.is_absolute():
         raise ValueError("VSC_PROJECT_LUSTRE1 must be an absolute directory")
-    candidates = {p.resolve() for p in root.glob("*/TabPFNCredit") if p.is_dir()}
+    candidates = {p.resolve() for name in ("CreditRiskTFMBench", "TabPFNCredit")
+                  for p in root.glob("*/" + name) if p.is_dir()}
     if len(candidates) > 1:
-        raise ValueError("Multiple TabPFNCredit directories found. Set TABPFN_STAGING_ROOT.")
+        raise ValueError("Multiple CreditRiskTFMBench directories found. Set TABPFN_STAGING_ROOT.")
     return next(iter(candidates), None)
 
 
@@ -110,7 +120,7 @@ def staging_root() -> Optional[Path]:
             raw = os.environ[setting].strip()
             if not raw:
                 raise ValueError(f"{setting} must name an existing shared PROJECT root")
-            raw = str(Path(raw) / "TabPFNCredit")
+            raw = str(project_in_allocation(Path(raw)))
             strict = True
         elif strict:
             raise ValueError("Container profile requires explicit PROJECT storage: "
@@ -344,12 +354,12 @@ def cache_root() -> Path:
         return Path(env)
     scratch = os.environ.get("VSC_SCRATCH")
     if scratch and Path(scratch).is_dir():
-        return Path(scratch) / "tabpfncredit" / "cache"
+        return Path(scratch) / "creditrisktfmbench" / "cache"
     return PROJECT_ROOT / ".cache"
 
 
 def describe() -> dict:
-    """Human-readable snapshot of resolved roots (used by ``tabpfncredit doctor``)."""
+    """Human-readable snapshot of resolved roots (used by ``creditrisktfmbench doctor``)."""
     st = staging_root()
     return {
         "project_root": str(PROJECT_ROOT),

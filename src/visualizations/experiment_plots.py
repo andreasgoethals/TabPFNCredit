@@ -796,7 +796,7 @@ def load_summary(
     the per-fold + per-method CSVs are built on the fly from the result files
     under ``summary_dir.parent`` (the results root) -- so a freshly downloaded
     results folder works in the notebooks with no separate
-    ``tabpfncredit summarize`` step.
+    ``creditrisktfmbench summarize`` step.
     """
     summary_dir = Path(summary_dir)
     exp = experiment.lower()
@@ -811,13 +811,13 @@ def load_summary(
         # files are present -- so simply RUNNING a notebook rebuilds the summaries
         # from the latest results (old CSVs are deleted first in summarize_to_csv).
         # A CSV-only download (no result files locally) just reads the CSV as-is.
-        # run_notebooks sets TABPFNCREDIT_SKIP_AUTO_SUMMARIZE after building the
+        # run_notebooks sets CREDITRISKTFMBENCH_SKIP_AUTO_SUMMARIZE after building the
         # CSVs itself ONCE up front: notebooks then skip this refresh, which both
         # removes redundant re-summarizing (six experiment1 notebooks = six
         # rebuilds) and makes parallel notebook execution race-free. The
         # missing-CSV fallback below stays active as a safety net.
         skip_refresh = os.environ.get(
-            "TABPFNCREDIT_SKIP_AUTO_SUMMARIZE", ""
+            "CREDITRISKTFMBENCH_SKIP_AUTO_SUMMARIZE", os.environ.get("TABPFNCREDIT_SKIP_AUTO_SUMMARIZE", "")
         ).lower() in {"1", "true", "yes"}
         if results_present and cache_key not in _SUMMARIZED_THIS_SESSION and not skip_refresh:
             from src.utils.result_summary import summarize_to_csv

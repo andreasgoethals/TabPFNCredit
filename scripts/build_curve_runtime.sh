@@ -11,7 +11,7 @@ destination=$(realpath -m "$4")
 root=${VSC_SCRATCH_NODE:-${TMPDIR:-/tmp}}
 case "$(stat -f -c %T "$root")" in 'ext2/ext3'|ext4|xfs) ;; *) exit 2 ;; esac
 [[ $(df --output=avail -B1 "$root" | tail -1) -ge 62000000000 ]]
-work=$(mktemp -d "$root/tabpfncredit-build-${SLURM_JOB_ID:?}.XXXXXXXX")
+work=$(mktemp -d "$root/creditrisktfmbench-build-${SLURM_JOB_ID:?}.XXXXXXXX")
 export APPTAINER_TMPDIR="$work/tmp" APPTAINER_CACHEDIR="$work/cache" TMPDIR="$work/tmp"
 mkdir -p "$APPTAINER_TMPDIR" "$APPTAINER_CACHEDIR"
 cp -- "$base" "$work/base.sif"
@@ -21,14 +21,14 @@ Bootstrap: localimage
 From: $work/base.sif
 
 %labels
-    TabPFNCredit_TALENT_Revision $pin
+    CreditRiskTFMBench_TALENT_Revision $pin
 
 %post
     /opt/venv/bin/python -m pip install --no-deps --force-reinstall --no-cache-dir "https://codeload.github.com/andreasgoethals/TALENT/tar.gz/$pin"
     /opt/venv/bin/python -m pip check
 DEF
 apptainer build --force --mksquashfs-args "-processors ${SLURM_CPUS_PER_TASK:?} -comp lz4" "$work/curves.sif" "$work/runtime.def"
-apptainer inspect --labels "$work/curves.sif" | grep -Fx "TabPFNCredit_TALENT_Revision: $pin"
+apptainer inspect --labels "$work/curves.sif" | grep -Fx "CreditRiskTFMBench_TALENT_Revision: $pin"
 for release in base curves; do
     apptainer exec --cleanenv "$work/$release.sif" python -m pip freeze | grep -viE '^talent( @ |==)' > "$work/$release.txt"
 done
@@ -55,4 +55,4 @@ chmod 444 "$candidate"
 ln "$candidate" "$destination"
 unlink "$candidate"
 printf '%s  %s\n' "$digest" "$destination" > "runtime-$SLURM_JOB_ID.sha256"
-[[ "$work" == "$root"/tabpfncredit-build-"$SLURM_JOB_ID".* ]] && rm -rf -- "$work"
+[[ "$work" == "$root"/creditrisktfmbench-build-"$SLURM_JOB_ID".* ]] && rm -rf -- "$work"

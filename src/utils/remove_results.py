@@ -253,7 +253,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not rep["removed"] and not rep["fold_trimmed"]:
         print("   (nothing matched the filters)")
     elif not args.dry_run and not args.resummarize and rep["summaries"]:
-        print("\nRe-run `tabpfncredit summarize --experiment <name>` (or pass --resummarize) to "
+        print("\nRe-run `creditrisktfmbench summarize --experiment <name>` (or pass --resummarize) to "
               "rebuild the CSVs.")
     return 0
 
