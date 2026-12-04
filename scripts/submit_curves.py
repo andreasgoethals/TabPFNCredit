@@ -68,13 +68,18 @@ def submit(manifest, root, *, after=None, check=False):
         tag = "tabpfncredit-curves-" + fingerprint
         done = native_manifest.parent / "workers" / fingerprint
         done.mkdir(parents=True, exist_ok=True)
+        # The largest prevalence fits need more host memory than eight B200 host cores provide.
+        large_gpu_fits = device == "gpu" and plan["experiment"] == "Experiment3"
+        host_cpus = 24 if large_gpu_fits else 8
         command = ["sbatch", "--parsable", f"--clusters={cluster}", f"--partition={partition}",
                    f"--account={os.environ['TABPFN_SLURM_ACCOUNT']}", f"--job-name={name}",
-                   f"--comment={tag}", f"--chdir={repo}", "--nodes=1", "--ntasks=1", "--cpus-per-task=8",
+                   f"--comment={tag}", f"--chdir={repo}", "--nodes=1", "--ntasks=1", f"--cpus-per-task={host_cpus}",
                    f"--time={os.environ.get('TABPFN_CURVE_WALLTIME', '24:00:00')}",
                    f"--output={folder}/%x-%A_%a.out", f"--error={folder}/%x-%A_%a.err"]
         if device == "gpu":
             command.append("--gpus-per-node=1")
+        if large_gpu_fits:
+            command.append("--mem-per-cpu=8000M")
         if after:
             command.append(f"--dependency=afterok:{after}")
         cache = Path(os.environ["TABPFN_HF_HOME"]).resolve().relative_to(project)
