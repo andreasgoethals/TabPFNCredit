@@ -68,13 +68,19 @@ def main(arguments=None):
         default_results = project / lock.get("results_dir", "output")
         if timing:
             default_results = project / "revisions" / "paper-method-timing" / "output"
-    image = Path(os.environ.get("TABPFN_CONTAINER_IMAGE", project / "runtimes" / image_name)).resolve(strict=True)
+    previous_name = image_name.replace("creditrisktfmbench-", "tabpfncredit-", 1)
+    image_path = Path(os.environ.get("TABPFN_CONTAINER_IMAGE", project / "runtimes" / image_name))
+    if "TABPFN_CONTAINER_IMAGE" not in os.environ and not image_path.exists() and not image_path.is_symlink():
+        previous_image = image_path.with_name(previous_name)
+        if previous_image.is_file():
+            image_path = previous_image
+    image = image_path.resolve(strict=True)
     result_dir = Path(os.environ.get("TABPFN_RESULTS_ROOT", default_results)).resolve()
     if revision and (result_dir.is_relative_to(project / "archive")
                      or (project / "results").is_relative_to(result_dir)
                      or result_dir.is_relative_to(project / "results")):
         raise SystemExit("Choose a revision results directory outside archived results")
-    if revision and image.name != image_name:
+    if revision and image.name not in (image_name, previous_name):
         raise SystemExit("The revision profile requires its pinned TALENT image")
     if not image.is_file() or not image.is_relative_to(project):
         raise SystemExit("The versioned SIF must reside on PROJECT")
