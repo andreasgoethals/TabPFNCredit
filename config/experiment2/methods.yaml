@@ -1,7 +1,8 @@
-# Experiment 3 inherits the PD selection. A submitted campaign freezes this roster.
+# TabPFN-3.5 is the common reference. Experiment 3 inherits the PD roster.
 methods:
-  pd: {LogReg: true, catboost: true}
-  lgd: {LinearRegression: true, catboost: true}
+  pd: {LogReg: true, catboost: true, tabpfn_v3_5: true}
+  lgd: {LinearRegression: true, catboost: true, tabpfn_v3_5: true}
+# Select the two ranked foundation models per track after Experiment 1.
 foundation_models:
-  pd: [causilo, kumo_tabular]
-  lgd: [causilo, kumo_tabular]
+  pd: []
+  lgd: []

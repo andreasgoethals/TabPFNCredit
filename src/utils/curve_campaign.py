@@ -20,7 +20,6 @@ PROTOCOLS = {"Experiment2": ("fixed_context", "context"), "Experiment3": ("fixed
 def plan_campaign(experiment, root, *, task=None, dataset=None, method=None):
     """Describe work from immutable row plans. Count an undecided roster without freezing it."""
     from TALENT.model.method_registry import get_method_spec
-    from src.methods.method_names import FOUNDATION, method_class
 
     protocol, name = PROTOCOLS[experiment]
     config = load_config(experiment)
@@ -32,8 +31,8 @@ def plan_campaign(experiment, root, *, task=None, dataset=None, method=None):
         if (task and task != track) or (track == "lgd" and experiment == "Experiment3"):
             continue
         models = list(config["methods"][track])
-        tfms = [m for m in models if method_class(m) == FOUNDATION]
-        if len(tfms) not in (0, 2):
+        ranked_tfms = config["foundation_models"][track]
+        if len(ranked_tfms) not in (0, 2):
             raise ValueError(f"Select two distinct Experiment 1 foundation models for {track}.")
         if method and method not in models:
             continue
@@ -66,7 +65,7 @@ def plan_campaign(experiment, root, *, task=None, dataset=None, method=None):
                 entries.append(dict(task=track, dataset=ds, method=m, plan=path.relative_to(root).as_posix(),
                                     fingerprint=fingerprint, settings=settings, draws=draws, folds=meta["folds"],
                                     device="gpu" if get_profile(m).prefers_gpu else "cpu"))
-            if not tfms and not method:
+            if not ranked_tfms and not method:
                 pending.append(dict(task=track, dataset=ds, fits=2 * meta["folds"] * sum(draws)))
     if not entries:
         raise ValueError("No matching dataset and enabled method in this curve experiment.")

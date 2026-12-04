@@ -30,6 +30,7 @@ methods:
     tabpfn_v2: true       # TabPFN v2 (classification)
     tabpfn_v2_5: true     # TabPFN v2.5 (PriorLabs Nov 2025; requires `tabpfn>=8.0.0`)
     tabpfn_v3: true       # TabPFN v3 (PriorLabs 2026; ~1M-row context)
+    tabpfn_v3_5: true
     tabpfn_real: true     # Real-TabPFN
     tabicl: true          # TabICL v1
     tabicl_v2: true       # TabICL v2 (ICML 2026; supports classification + regression)
@@ -103,6 +104,7 @@ methods:
     tabpfn_v2: true        # TabPFN v2 (supports regression)
     tabpfn_v2_5: true      # TabPFN v2.5 (supports regression)
     tabpfn_v3: true        # TabPFN v3 (supports regression)
+    tabpfn_v3_5: true
     tabicl_v2: true        # TabICL v2 (regression support added in ICML 2026)
     tabdpt: true           # TabDPT (supports regression)
     tabfm: false           # TabFM (Google 2026; zero-shot ICL; supports regression; needs the `tabfm` pip extra + staged weights)
