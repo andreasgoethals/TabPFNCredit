@@ -192,7 +192,7 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 
 **`pd_selected_calibration_summary.pdf`**
 ```latex
-\caption{Mean predicted and observed probability of default (PD) for the selected methods. Each point in the left panel represents one dataset. The right panel shows the distribution of dataset-level signed differences. Positive observed-minus-predicted values indicate underprediction, negative values overprediction.}
+\caption{Mean predicted and observed probability of default (PD) for the three highest-ranked TFMs, CatBoost and the regression baseline. Selection uses mean dataset rank among methods with complete scores, with median rank breaking ties. Each point in the left panel represents one dataset. The two panels use the same datasets for every displayed method. The right panel shows the distribution of dataset-level signed differences. Positive observed-minus-predicted values indicate underprediction, negative values overprediction.}
 \label{fig:experiment1-pd-pd-selected-calibration-summary}
 ```
 
@@ -444,7 +444,7 @@ LaTeX-ready caption snippets for generated figures, grouped by notebook. Each bl
 
 **`lgd_selected_calibration_summary.pdf`**
 ```latex
-\caption{Mean predicted and observed loss given default (LGD) for the selected methods. Each point in the left panel represents one dataset. The right panel shows the distribution of dataset-level signed differences. Positive observed-minus-predicted values indicate underprediction, negative values overprediction.}
+\caption{Mean predicted and observed loss given default (LGD) for the three highest-ranked TFMs, CatBoost and the regression baseline. Selection uses mean dataset rank among methods with complete scores, with median rank breaking ties. Each point in the left panel represents one dataset. The two panels use the same datasets for every displayed method. The right panel shows the distribution of dataset-level signed differences. Positive observed-minus-predicted values indicate underprediction, negative values overprediction.}
 \label{fig:experiment1-lgd-lgd-selected-calibration-summary}
 ```
 

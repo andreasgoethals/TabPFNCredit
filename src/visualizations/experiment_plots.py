@@ -52,6 +52,7 @@ from src.methods.method_names import (
     BOOSTING,
     DEEP,
     FOUNDATION,
+    N_SELECTED_TFMS,
     METHOD_DISPLAY_NAMES,
     METHOD_CLASS_COLORS,
     METHOD_CLASS_ORDER,
@@ -737,13 +738,8 @@ def excluded_methods(task: str) -> List[str]:
     return [str(m) for m in (block.get(task.lower()) or [])]
 
 
-def champion_methods(task: str, scores: pd.DataFrame | None = None) -> list[str]:
-    """Select family representatives from dataset-level AUC (PD) or R² (LGD).
-
-    Rank all eligible methods together within each dataset. Select the lowest
-    median rank in each family, breaking ties by mean rank and then registry
-    name. Logistic or linear regression always occupies the classical slot.
-    """
+def _methods_by_dataset_rank(task: str, scores: pd.DataFrame | None = None) -> list[str]:
+    """Order complete methods by mean dataset rank, then median rank and registry ID."""
     task = task.lower()
     if task not in ("pd", "lgd"):
         return []
@@ -756,18 +752,27 @@ def champion_methods(task: str, scores: pd.DataFrame | None = None) -> list[str]
             folds = load_summary(notebook_summary_dir("experiment1"), experiment="experiment1",
                                  task=task, aggregated=False, keep_methods=(baseline,))
         except FileNotFoundError:
-            return [baseline]
+            return []
         scores = dataset_fold_means(folds, [metric])[metric].unstack("method")
     hidden = set(excluded_methods(task)) - {baseline}
     complete = scores.drop(columns=list(hidden), errors="ignore").replace([np.inf, -np.inf], np.nan)
     complete = complete.dropna(axis="columns")
     if complete.empty:
-        return [baseline]
+        return []
     ranks = complete.rank(axis="columns", ascending=False, method="average")
     ranking = pd.DataFrame({"median": ranks.median(), "mean": ranks.mean(), "key": ranks.columns})
-    ranking = ranking.sort_values(["median", "mean", "key"])
+    ranking = ranking.sort_values(["mean", "median", "key"])
+    return ranking.index.tolist()
+
+
+def champion_methods(task: str, scores: pd.DataFrame | None = None) -> list[str]:
+    """Select one representative per family on AUC (PD) or R² (LGD)."""
+    task = task.lower()
+    if task not in ("pd", "lgd"):
+        return []
+    baseline = "LogReg" if task == "pd" else "LinearRegression"
     winners = {}
-    for method in ranking.index:
+    for method in _methods_by_dataset_rank(task, scores):
         winners.setdefault(_method_class(method), method)
     return [winners[family] for family in (FOUNDATION, BOOSTING, DEEP) if family in winners] + [baseline]
 
@@ -948,6 +953,7 @@ def calibration_bias_table(
     experiment: str = "experiment1",
     hpo_mode: str = "HPO",
     methods: Optional[Sequence[str]] = None,
+    shared_datasets: bool = False,
 ) -> pd.DataFrame:
     """Dataset-level OOF observed means, predicted means, and signed differences."""
     available_methods = list(dict.fromkeys(df["method"].astype(str)))
@@ -989,7 +995,11 @@ def calibration_bias_table(
                     "n_folds": n_folds,
                 }
             )
-    return pd.DataFrame(rows)
+    table = pd.DataFrame(rows)
+    if shared_datasets and not table.empty:
+        coverage = table.groupby("dataset")["method"].transform("nunique")
+        table = table.loc[coverage.eq(table["method"].nunique())]
+    return table
 
 
 def _obs_pred_legend(ax, *, headroom: float = 0.18):
@@ -1014,6 +1024,19 @@ def _obs_pred_legend(ax, *, headroom: float = 0.18):
     ax.set_ylim(low, high + headroom * (high - low))
     return ax.legend(handles=handles, loc="upper center", ncol=2,
                      fontsize=LEGEND_FS, framealpha=0.92)
+
+
+def ranked_foundation_methods(task: str, scores: pd.DataFrame | None = None) -> list[str]:
+    """The three Experiment 1 TFMs for the learning curves and bias comparison."""
+    ranked = _methods_by_dataset_rank(task, scores)
+    return [method for method in ranked if _method_class(method) == FOUNDATION][:N_SELECTED_TFMS]
+
+
+def bias_comparison_methods(task: str, scores: pd.DataFrame | None = None) -> tuple[str, ...]:
+    """Compare the three highest-ranked TFMs with CatBoost and the regression baseline."""
+    task = task.lower()
+    baseline = {"pd": "LogReg", "lgd": "LinearRegression"}[task]
+    return (*ranked_foundation_methods(task, scores), "catboost", baseline)
 
 
 def selected_method_calibration_summary(
@@ -1045,8 +1068,7 @@ def selected_method_calibration_summary(
         logger.warning("selected_method_calibration_summary: no calibration rows")
         return None
     if methods is None:
-        baseline = "LogReg" if task == "pd" else "LinearRegression"
-        methods = ("tabpfn_v3_5", "tabicl_v2", "catboost", baseline)
+        methods = bias_comparison_methods(task)
     present = [method for method in methods if method in set(calibration_df["method"])]
     work = calibration_df[calibration_df["method"].isin(present)].copy()
     if work.empty:
@@ -1184,8 +1206,7 @@ def calibration_decile_curve(
     """
     task = task.lower()
     if methods is None:
-        baseline = "LogReg" if task == "pd" else "LinearRegression"
-        methods = ("tabpfn_v3_5", "tabicl_v2", "catboost", baseline)
+        methods = bias_comparison_methods(task)
     datasets = _ds_sorted(df["dataset"].astype(str).unique())   # paper order
     present = [m for m in methods if m in set(df["method"].astype(str))]
 
@@ -1441,8 +1462,7 @@ def per_dataset_calibration_grid(
     task = task.lower()
     panel_size = panel_size or _PER_DATASET_PANEL_SIZE
     if methods is None:
-        baseline = "LogReg" if task == "pd" else "LinearRegression"
-        methods = ("tabpfn_v3_5", "tabicl_v2", "catboost", baseline)
+        methods = bias_comparison_methods(task)
     available = set(df["method"].astype(str))
     present = [m for m in methods if m in available]
     if not present:
@@ -1579,8 +1599,7 @@ def per_dataset_prediction_density(
                       else (round(_PER_DATASET_PANEL_SIZE[1] * 1.05, 2),
                             _PER_DATASET_PANEL_SIZE[1]))
     if methods is None:
-        baseline = "LogReg" if task == "pd" else "LinearRegression"
-        methods = ("tabpfn_v3_5", "tabicl_v2", "catboost", baseline)
+        methods = bias_comparison_methods(task)
     available = set(df["method"].astype(str))
     present = [m for m in methods if m in available]
     if not present:
@@ -3532,8 +3551,7 @@ def calibration_summary_text(
     if df is not None and results_root is not None and task is not None:
         task_l = task.lower()
         if methods is None:
-            baseline = "LogReg" if task_l == "pd" else "LinearRegression"
-            methods = ("tabpfn_v3_5", "tabicl_v2", "catboost", baseline)
+            methods = bias_comparison_methods(task_l)
         available = set(df["method"].astype(str))
         present = [m for m in methods if m in available]
         datasets = _ds_sorted(df["dataset"].astype(str).unique())

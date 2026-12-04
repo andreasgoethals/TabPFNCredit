@@ -102,6 +102,29 @@ console = Console()
 logger = logging.getLogger("creditrisktfmbench")
 
 
+@app.command("curve-selection")
+def cmd_curve_selection(
+    summary_dir: Optional[Path] = typer.Option(None, help="Directory holding the Experiment 1 per-fold summary."),
+):
+    """Compare the current Experiment 1 top three with the frozen learning-curve roster."""
+    from src.utils.config_reader import load_config
+    from src.utils.result_summary import dataset_fold_means
+    from src.visualizations.experiment_plots import load_summary, ranked_foundation_methods
+
+    if summary_dir is None:
+        summary_dir = _PROJECT_ROOT / "analysis/current/output/experiment1/results/summaries"
+    if not (summary_dir / "experiment1_per_fold.csv").is_file():
+        raise typer.BadParameter("Supply the assembled Experiment 1 summaries with --summary-dir.")
+    confirmed = load_config("Experiment2")["foundation_models"]
+    for task, metric, baseline in (("pd", "metric.AUC", "LogReg"), ("lgd", "metric.R2", "LinearRegression")):
+        folds = load_summary(summary_dir, experiment="experiment1", task=task, aggregated=False,
+                             auto_summarize=False, keep_methods=(baseline,))
+        scores = dataset_fold_means(folds, [metric])[metric].unstack("method")
+        ranked = ranked_foundation_methods(task, scores)
+        console.print(f"{task.upper()} | Ranked: {', '.join(ranked) or 'awaiting results'}"
+                      f" | Confirmed: {', '.join(confirmed[task]) or 'none'}")
+
+
 @app.command("context-plan")
 def cmd_context_plan(
     task: Optional[str] = typer.Option(None, help="Limit planning to pd or lgd."),

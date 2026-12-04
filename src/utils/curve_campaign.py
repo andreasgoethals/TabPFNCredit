@@ -8,6 +8,7 @@ from tempfile import NamedTemporaryFile
 
 import numpy as np
 
+from src.methods.method_names import N_SELECTED_TFMS
 from src.methods.runtime_profile import get_profile
 from src.utils.config_reader import load_config
 from src.utils.file_hash import file_hash
@@ -32,8 +33,7 @@ def plan_campaign(experiment, root, *, task=None, dataset=None, method=None):
             continue
         models = list(config["methods"][track])
         ranked_tfms = config["foundation_models"][track]
-        if len(ranked_tfms) not in (0, 2):
-            raise ValueError(f"Select two distinct Experiment 1 foundation models for {track}.")
+        remaining_slots = N_SELECTED_TFMS - len(ranked_tfms)
         if method and method not in models:
             continue
         for ds in sorted(config["datasets"][track]):
@@ -65,8 +65,8 @@ def plan_campaign(experiment, root, *, task=None, dataset=None, method=None):
                 entries.append(dict(task=track, dataset=ds, method=m, plan=path.relative_to(root).as_posix(),
                                     fingerprint=fingerprint, settings=settings, draws=draws, folds=meta["folds"],
                                     device="gpu" if get_profile(m).prefers_gpu else "cpu"))
-            if not ranked_tfms and not method:
-                pending.append(dict(task=track, dataset=ds, fits=2 * meta["folds"] * sum(draws)))
+            if remaining_slots and not method:
+                pending.append(dict(task=track, dataset=ds, fits=remaining_slots * meta["folds"] * sum(draws)))
     if not entries:
         raise ValueError("No matching dataset and enabled method in this curve experiment.")
     return dict(version=1, experiment=experiment, protocol=protocol, entries=entries, pending=pending)
@@ -74,7 +74,7 @@ def plan_campaign(experiment, root, *, task=None, dataset=None, method=None):
 
 def write_campaign(plan, root):
     if plan["pending"]:
-        raise ValueError("The two foundation models per track must be selected before the full campaign can run.")
+        raise ValueError("Confirm all three foundation models per track or freeze a confirmed method individually.")
     data = json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()
     folder = writable_results(Path(root) / plan["experiment"].lower() / "manifests" / "campaigns")
     folder.mkdir(parents=True, exist_ok=True)

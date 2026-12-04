@@ -1,8 +1,8 @@
-# TabPFN-3.5 is the common reference. Experiment 3 inherits the PD roster.
+# Fixed baselines. Experiment 3 inherits the PD roster.
 methods:
-  pd: {LogReg: true, catboost: true, tabpfn_v3_5: true}
-  lgd: {LinearRegression: true, catboost: true, tabpfn_v3_5: true}
-# Select the two ranked foundation models per track after Experiment 1.
+  pd: {LogReg: true, catboost: true}
+  lgd: {LinearRegression: true, catboost: true}
+# Confirmed slots from the Experiment 1 ranking. A complete track has three TFMs.
 foundation_models:
-  pd: []
-  lgd: []
+  pd: [causilo, tabpfn_v3_5]
+  lgd: [causilo, kumo_tabular, tabpfn_v3_5]

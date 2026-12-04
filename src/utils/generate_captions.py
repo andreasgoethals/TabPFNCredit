@@ -586,8 +586,9 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
         r"^(pd|lgd)_selected_calibration_summary$",
         lambda g: (
             (S_CAL, 0, g[0]),
-            f"Mean predicted and observed {TASK_NAME[g[0]]} for the selected methods. "
-            "Each point in the left panel represents one dataset. The right panel shows "
+            f"Mean predicted and observed {TASK_NAME[g[0]]} for the three highest-ranked TFMs, CatBoost and the regression baseline. "
+            "Selection uses mean dataset rank among methods with complete scores, with median rank breaking ties. Each point in the left panel represents one dataset. The two panels use the same "
+            "datasets for every displayed method. The right panel shows "
             "the distribution of dataset-level signed differences. Positive "
             "observed-minus-predicted values indicate underprediction, negative values "
             "overprediction.",

@@ -18,6 +18,9 @@ METHOD_DISPLAY_NAMES = {**TALENT_NAMES, "LogReg": "log. reg", "LinearRegression"
                         "causilo_v1_5": "Causilo 1.5 (TALENT default)"}
 
 
+N_SELECTED_TFMS = 3
+
+
 def display_name(method) -> str:
     return METHOD_DISPLAY_NAMES.get(str(method), str(method))
 

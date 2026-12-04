@@ -380,10 +380,14 @@ def load_config(experiment_name: str, *, paper_methods: bool = False,
                     raise ValueError("Experiment 3 requires the Experiment 2 PD methods.")
                 method_config = _read_yaml(_experiment_file(curve_folder, "methods"))
             for track, names in method_config["foundation_models"].items():
-                from src.methods.method_names import FOUNDATION, method_class
-                if (not isinstance(names, list) or len(names) != len(set(names))
+                from src.methods.method_names import FOUNDATION, N_SELECTED_TFMS, method_class
+                if (not isinstance(names, list) or len(names) > N_SELECTED_TFMS
+                        or len(names) != len(set(names))
                         or any(method_class(name) != FOUNDATION for name in names)):
                     raise ValueError(f"Invalid foundation-model selection for {track}")
+                if any(enabled and method_class(name) == FOUNDATION
+                       for name, enabled in method_config["methods"][track].items()):
+                    raise ValueError(f"List ranked TFMs only under foundation_models for {track}.")
                 method_config["methods"][track].update(dict.fromkeys(names, True))
         if experiment_name == "Experiment3":
             method_config["methods"]["lgd"] = {}
