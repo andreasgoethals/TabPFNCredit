@@ -2,6 +2,8 @@
 set -euo pipefail
 repo=$1 revision=$2 project=$3 image=$4 output=$5 manifest=$6 device=$7 workers=$8
 done_dir=$9 hf_cache=${10}
+image_sha=${11:-${TABPFN_CURVE_IMAGE_SHA256:?}}
+[[ $image_sha =~ ^[a-f0-9]{64}$ ]]
 cd "$repo"
 [[ "$(git rev-parse HEAD)" == "$revision" && -z "$(git status --porcelain --untracked-files=normal)" ]]
 gpu=()
@@ -19,7 +21,7 @@ mkdir -p "$work/tmp" "$work/cache" "$work/apptainer"
 echo "Curve worker scratch: $work"
 export APPTAINERENV_TABPFN_VSC_PROFILE=container APPTAINERENV_TABPFN_STAGING_ROOT="$project"
 export APPTAINERENV_TABPFN_RESULTS_ROOT="$output" APPTAINERENV_TABPFN_CACHE_ROOT="$work/cache"
-export APPTAINERENV_TABPFN_CURVE_IMAGE_SHA256="${TABPFN_CURVE_IMAGE_SHA256:?}"
+export APPTAINERENV_TABPFN_CURVE_IMAGE_SHA256="$image_sha"
 export APPTAINERENV_VSC_SCRATCH="$native" APPTAINERENV_TMPDIR="$work/tmp"
 export APPTAINERENV_HF_HOME="$hf_cache"
 export APPTAINERENV_HF_HUB_OFFLINE=1 APPTAINERENV_TRANSFORMERS_OFFLINE=1

@@ -97,7 +97,7 @@ def submit(manifest, root, *, after=None, check=False):
         elif device == "gpu" and not (native / cache / "hub").is_dir():
             raise ValueError("Missing staged offline checkpoint cache.")
         args = [str(repo / "scripts" / "curve_worker.sh"), str(repo), revision, str(native), str(native_image),
-                str(native_root), str(native_manifest), device, str(workers), str(done), str(native / cache)]
+                str(native_root), str(native_manifest), device, str(workers), str(done), str(native / cache), image_sha]
         prepared.append((cluster, device, workers, tag, done, command, args))
 
     # Serialize repeated launches and recover jobs accepted before a submission receipt could be written.
