@@ -4,5 +4,5 @@ methods:
   lgd: {LinearRegression: true, catboost: true}
 # Confirmed slots from the Experiment 1 ranking. A complete track has three TFMs.
 foundation_models:
-  pd: [causilo, tabpfn_v3_5]
+  pd: [causilo]
   lgd: [causilo, kumo_tabular, tabpfn_v3_5]

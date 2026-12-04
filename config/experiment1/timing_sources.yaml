@@ -7,6 +7,7 @@ experiment1:
     LogReg: new
     catboost: new
     causilo: new
+    causilo_v1_0: new
     exaone_tabular: new
     kumo_tabular: new
     limix_v2_1016: new

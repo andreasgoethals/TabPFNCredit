@@ -99,7 +99,7 @@ def _read_point(path, protocol, task, axis, metric):
     return dataset, method, setting, score, fold, draw, folds, draws, manifest, point["model_signature"]
 
 
-def curve_observations(protocol, task, *, root=None):
+def curve_observations(protocol, task, *, root=None, methods=None):
     """Read each individual receipt once and retain the identities of unreadable files."""
     experiment, axis = _PROTOCOLS[protocol]
     if task not in ("pd", "lgd") or (protocol == "fixed_prevalence" and task != "pd"):
@@ -108,7 +108,10 @@ def curve_observations(protocol, task, *, root=None):
     rows = []
     unreadable = []
     pattern = "context" if protocol == "fixed_context" else "prevalence-bps"
+    selected = None if methods is None else set(methods)
     for path in folder.glob(f"*/*/{pattern}-*-fold-*-draw-*.npz"):
+        if selected is not None and path.parent.name not in selected:
+            continue
         try:
             rows.append(_read_point(path, protocol, task, axis, "AUC" if task == "pd" else "R2"))
         except (OSError, EOFError, BadZipFile, ValueError, TypeError, KeyError, AttributeError):
@@ -117,10 +120,10 @@ def curve_observations(protocol, task, *, root=None):
     return pd.DataFrame(rows, columns=columns), unreadable
 
 
-def curve_fold_scores(protocol, task, *, root=None, plans=None):
+def curve_fold_scores(protocol, task, *, root=None, plans=None, methods=None):
     """Keep complete method/setting means from a single row plan per dataset."""
     plans = curve_plans(protocol, task, root=root) if plans is None else plans
-    points, unreadable = curve_observations(protocol, task, root=root)
+    points, unreadable = curve_observations(protocol, task, root=root, methods=methods)
     if unreadable:
         warnings.warn(f"Skipped {len(unreadable)} unreadable or misidentified point files.", stacklevel=2)
     if points.empty:
@@ -150,9 +153,9 @@ def curve_fold_scores(protocol, task, *, root=None, plans=None):
     return pd.DataFrame(complete, columns=[*_COLUMNS, "fold", "draws"])
 
 
-def load_revision_scores(protocol, task, *, root=None, plans=None):
+def load_revision_scores(protocol, task, *, root=None, plans=None, methods=None):
     """Average equally across outer folds after averaging the draws within each fold."""
-    folds = curve_fold_scores(protocol, task, root=root, plans=plans)
+    folds = curve_fold_scores(protocol, task, root=root, plans=plans, methods=methods)
     return folds.groupby(["dataset", "method", "setting"], as_index=False).score.mean()
 
 
