@@ -162,5 +162,3 @@ def performance_report(scores, plans):
     counts = scores.groupby("method").size()
     return "\n".join(f"{display_name(m)}: {n:,} of {total:,} dataset settings complete."
                       for m, n in counts.items())
-
-

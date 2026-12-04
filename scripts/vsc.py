@@ -53,7 +53,7 @@ def main(arguments=None):
         if arguments[0] in ("experiment", "resubmit", "slurm-task") and any(
             arg.lower().split("=")[-1] in ("experiment2", "experiment3") for arg in arguments
         ):
-            raise SystemExit("The revision uses archived Experiment 2 and 3 results")
+            raise SystemExit("This wICE image is for Experiments 0 and 1. Submit a train-only curve manifest with scripts/submit_curves.py.")
     repo = Path(__file__).resolve().parents[1]
     data = Path(os.environ["VSC_DATA"]).resolve(strict=True)
     if not repo.is_relative_to(data):

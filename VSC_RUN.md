@@ -43,7 +43,7 @@ The revision preflight selects one PD and one LGD dataset, at most 256 rows each
 bash scripts/vsc.sh --tfm-revision experiment Experiment1 --no-submit
 ```
 
-Preview the generated scripts and the dataset, method and HPO entries in each plan. Compare with the existing queue and result files. Once the selection is final, repeat the command with `--submit`. Filters such as `--task pd --dataset 0008.german --method tabpfn_v3_5` narrow the run. The host submits jobs to wICE and records their IDs. Experiments 2 and 3 use their retained results during this revision. [Selected methods](config/experiment1/methods.yaml) · [Archive and revision analysis](README.md#analyse-archived-and-new-runs-together)
+Preview the generated scripts and the dataset, method and HPO entries in each plan. Compare with the existing queue and result files. Once the selection is final, repeat the command with `--submit`. Filters such as `--task pd --dataset 0008.german --method tabpfn_v3_5` narrow the run. The host submits jobs to wICE and records their IDs. Experiments 2 and 3 have a separate train-only launcher. [Selected methods](config/experiment1/methods.yaml) · [Archive and revision analysis](README.md#analyse-archived-and-new-runs-together)
 
 ## Timing the paper methods
 
@@ -84,14 +84,6 @@ sacct -M wice -X -j JOB_ID --format=JobID,Partition,State,Submit,Start,End,Elaps
 
 Inspect CPU and MaxRSS for the job steps and GPU memory messages in worker stderr. A Slurm hold after a failed launch requires scheduler recovery. A timeout after a job starts calls for measuring progress through the folds. An allocation error during prediction calls for checking the model's inference memory requirements. For a retry, first identify any surviving writer for that same result and preserve its recovery evidence. Compare the revised plan with the list of missing outputs before submitting.
 
-### Experiment 1 recovery settings
-
-In the November 2026 sweep, the 140 completed slots waited a median of 31.1 hours from eligibility to start and ran for a median of 1 minute 55 seconds. The median hides the long tail: five LimiX-2 datasets reached the 3-hour-16-minute limit, and three of those jobs also logged GPU allocation failures. The elapsed times describe this submission. They are not a forecast for a later queue.
-
-The [Experiment 1 settings](config/experiment1/training.yaml) record the targeted retries. LimiX-2 starts its memory fallback with batches of 4,096 query rows on HackerEarth, Home Credit and MicroFinance. TabLDM on HackerEarth processes its 64 ensemble candidates one at a time. These changes preserve the evaluation rows and the five folds. The time estimates are 45 minutes for Kumo on Bank Loan Status, eight hours for TabLDM on HackerEarth, and five to 48 hours for the LimiX-2 retries. The planner groups similar estimates, so the Slurm time request for an array reflects the longest element in its group.
-
-The December timing retries illustrate two different resource limits. TabICL v2 exceeded 46,800 MiB of host memory on three PD datasets. The `min_gpu_host_cpus` setting reserves 16 H100 host cores for those jobs. A comparison configured for four model threads still computes on four cores. A throttled array shares its largest memory reservation to preserve the concurrency cap. TabDPT completed three, two and one folds before the old time limit on Give Me Some Credit, Vehicle Loan and HackerEarth respectively. Their five-fold estimates are now 8, 12 and 24 hours. [Experiment 1 resource settings](config/experiment1/training.yaml)
-
 ## Publication, collection and recovery
 
 1. **Find the accepted job IDs.** Submission receipts are in `output/manifests/submissions/` on DATA. If a submission was interrupted, reconcile its receipt with Slurm before trying again.
@@ -100,12 +92,16 @@ The December timing retries illustrate two different resource limits. TabICL v2 
 4. **Collect the analysis inputs.** Download JSON and NPZ files together, preserving their relative paths and verifying hashes. Build the mixed-source snapshot and run the notebooks on the workstation. The [README](README.md#analyse-archived-and-new-runs-together) describes source selection and report locations.
 5. **Retire only the failed attempt's artifacts.** Confirm job ownership, terminal state, other consumers, durable publication and recovery copies. Retain valid results and submission receipts. Remove only the identified job's disposable files and owned temporary workspace.
 
+### Train-only curves on B200 and CPU workers
+
+Prepare the processed datasets, then use `tabpfncredit context-plan` and `tabpfncredit prevalence-plan` to write the row plans. The default destination follows `TABPFN_RESULTS_ROOT`. Set the two Experiment 1 foundation-model identifiers per track in [the methods configuration](config/experiment2/methods.yaml). Experiment 3 takes the same PD selection. Run `tabpfncredit experiment Experiment2 --no-submit` and the corresponding Experiment 3 command to freeze each workload. Before the model selection, previews show the total planned fits; a method filter can freeze a single reference method.
+
+Keep the row plans and frozen campaign manifests under the same relative paths on both PROJECT filesystems. The wICE CPU workers use Lustre. The Mindwell B200 workers read the processed arrays, image and offline weights from GPFS and publish their results there. Build the versioned SIF in a CPU allocation with `scripts/build_curve_runtime.sh BASE_IMAGE BASE_SHA256 TALENT_COMMIT OUTPUT_IMAGE`. In a transfer allocation, run `scripts/stage_curve_inputs.sh LUSTRE_PROJECT GPFS_PROJECT OUTPUT_ROOT IMAGE HF_HOME` to copy and verify the selected GPU inputs.
+
+From the clean DATA checkout set `TABPFN_STAGING_ROOT` to the Lustre project and `TABPFN_CURVE_GPU_PROJECT` to its GPFS counterpart. Set `TABPFN_CONTAINER_IMAGE`, `TABPFN_CURVE_IMAGE_SHA256`, `TABPFN_SLURM_ACCOUNT` and `TABPFN_HF_HOME` for the verified release. Run `python scripts/submit_curves.py MANIFEST OUTPUT_ROOT --check` to validate the arrays with Slurm. Omit `--check` to submit. Each device can use its own number of slots through `TABPFN_CURVE_CPU_WORKERS` and `TABPFN_CURVE_GPU_WORKERS`. The shared fallback is `TABPFN_CURVE_WORKERS`. Set `TABPFN_CURVE_WALLTIME` for the maximum duration of a slot.
+
+Each worker writes and validates its assigned fits individually. Repeating the launch skips queued and finished workers and resumes interrupted workers from their published fits. Receipts record the checkout, image and frozen campaign. When collecting results, download the CPU method directories from Lustre and the foundation-model directories from GPFS into the same local experiment tree. Check checksums before retiring either cluster copy.
+
 ### Site overrides
 
 `TABPFN_STAGING_ROOT` names the complete project-specific directory. Alternatively, `TABPFN_PROJECT_ROOT` or `VSC_PROJECT_ROOT` names an allocation root beneath which the launcher expects `TabPFNCredit/`. A revision `TABPFN_RESULTS_ROOT` must resolve to a suitable PROJECT path distinct from the paper results. The container profile binds the project inputs and model cache, uses a versioned PROJECT SIF and runs offline. `TABPFN_CONTAINER_PYTHON` and `TABPFN_APPTAINER_MODULE` select the image interpreter and site module when required. The historical `legacy` profile and `TABPFN_CACHE_ROOT` remain available for earlier deployments.
-
-## Validation records
-
-The October 2026 deployment checked the paper environment on CPU and A100 MIG and verified publication, resume and workspace cleanup. Its source revision and VSC Library pin are in the paper runtime lock. Local recovery records are under `archive/logs/maintenance/`.
-
-The November 2026 TFM runtime lock records both the GPU model preflight and the later TALENT packaging checks. The GPU preflight exercised the image identified by `release_preflight_talent_commit`. The installed TALENT revision in the deployment is recorded separately in `talent_commit`. Use Experiment 1 publication receipts for evidence that a particular model completed all folds on a full dataset.

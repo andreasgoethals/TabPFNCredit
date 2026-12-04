@@ -282,6 +282,39 @@ def _rules() -> List[Tuple[re.Pattern, Callable]]:
                    "default prevalence within each dataset. Positive differences indicate lower "
                    "discrimination at the rarest prevalence. Each colour identifies one method."),
     ))
+    R.append((
+        r"^(pd|lgd)_sweep_milestones_(auc|r2)$",
+        lambda g: ((S_CURVE, 0, _metric_rank(g[1]), 20),
+                   f"Row budget needed to reach 95% of each method's highest observed mean {METRIC_DISPLAY[g[1]]}. "
+                   "The open circle marks the first crossing. The filled circle marks the first budget at which the score "
+                   "also stays above or at that threshold at every larger measured budget. The line connects the two budgets. "
+                   "Scores are averaged within datasets and then across datasets. The row budget applies before splitting."),
+    ))
+    R.append((
+        r"^pd_prevalence_precision$",
+        lambda g: ((S_CURVE, 1, _metric_rank("ap_adjusted"), -1),
+                   "Average precision at each target default rate. Curves average the held-out fold scores within "
+                   "each dataset and then across datasets. The dashed line shows the mean observed default rate in the "
+                   "test folds, the population reference for a ranking independent of default."),
+    ))
+    R.extend([
+        (r"^(pd|lgd)_fixed_context_design$", lambda g: ((S_PERDS, 2, 0), f"{TASK_NAME[g[0]]}. "
+            "Dots show the scheduled training draws per outer fold at each labelled context size. "
+            f"Training samples are nested within each draw. Each of five folds retains the same {6000 if g[0] == 'pd' else 927:,} test rows across methods and sizes.")),
+        (r"^pd_fixed_prevalence_design$", lambda g: ((S_PERDS, 3, 0),
+            "Held-out default counts at the lowest target prevalence (0.25%). Bars give the five-fold mean. "
+            "Labels give the count when identical across folds, or the minimum and maximum. "
+            "Every non-default remains in its assigned fold.")),
+        (r"^(pd|lgd)_(fixed_context|fixed_prevalence)_(average|relative|datasets)$", lambda g: (
+            (S_PERDS, 2 if g[1] == "fixed_context" else 3, {"average": 1, "relative": 2, "datasets": 3}[g[2]]),
+            f"{TASK_NAME[g[0]]}. Held-out {'AUC' if g[0] == 'pd' else '$R^2$'} against "
+            + ("labelled training rows on a fixed test panel in each fold. " if g[1] == "fixed_context" else
+               "target default prevalence in both training and testing, retaining all non-defaults. ")
+            + {"average": "Each point gives equal weight to all planned datasets. ",
+               "relative": "Each completed curve is divided by its own positive peak across the full grid and expressed as a percentage. ",
+               "datasets": "Each panel shows one dataset on common axes. "}[g[2]]
+            + "Draws are averaged within each fold, then across the five folds. Gaps indicate unfinished settings.")),
+    ])
     stat_descriptions = {
         "effects": "Signed score differences from the named reference. Each coloured point compares the two methods on one dataset. Colour identifies the family in the legend. Diamonds mark median differences. Positive values favour the method on the vertical axis.",
         "omnibus": "Omnibus tests of equal model performance across the shared dataset panel. Each tile gives a p-value. Blue shading identifies p ≤ 0.05. The Iman–Davenport result is the F approximation to Friedman’s statistic.",

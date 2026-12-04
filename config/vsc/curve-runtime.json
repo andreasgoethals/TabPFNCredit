@@ -1,0 +1,28 @@
+{
+  "image": "tabpfncredit-talent-ed63e85-curves-verified.sif",
+  "sha256": "8b062e60f0c74dc3d6cd13a96f1a0f1bda8f182db20ed289be49019d797d211b",
+  "talent_commit": "ed63e85bab5775ab83bc105aa55cc81a15416cd3",
+  "parent_profile": "tfm-runtime.json",
+  "models": {
+    "causilo": {
+      "version": "Causilo 1.5",
+      "backend": "causilo==1.5.0",
+      "repository": "nums-ai/causilo-1.5",
+      "revision": "4ca2275bae85014a19422e8c18fcf8f24c5c14e1",
+      "weights": {
+        "classifier/model.safetensors": "b378d856b0d4cf894426b5d2023db186c44b5e0d1b9261046ccb1f433bc99bf2",
+        "regressor/model.safetensors": "0f4e40f1ca671dd5d85cbb159e7e638606274f02bc73cdf861265a10fedbf3be"
+      }
+    },
+    "kumo_tabular": {
+      "version": "NVIDIA Kumo Tabular Large",
+      "backend": "structured-data-models==0.2.1",
+      "repository": "nvidia/Kumo-Tabular",
+      "revision": "c5893d418e162b9f841ae179dc767afefff73831",
+      "weights": {
+        "large/classifier.pt": "cc21484316949641cc3d65a7bb6c36cdea854cc569435755ff23b850018ec613",
+        "large/regressor.pt": "745e0e5d97e4256d8a24cb61c2eecbd1128da6c83938c196b7589ea6f62e7421"
+      }
+    }
+  }
+}

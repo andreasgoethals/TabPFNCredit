@@ -29,7 +29,9 @@ Helper commands
 ---------------
 * ``resubmit`` -- scan results and submit ONLY the not-yet-done points
 * ``summarize`` -- aggregate fold results into per-fold / per-method CSVs
-  after a VSC run, or synchronously at the end of a local run
+* ``context-plan`` / ``prevalence-plan`` -- save the revised learning-curve panels
+* ``curve-point`` -- evaluate a single saved learning-curve setting
+* ``curve-worker`` -- run or resume a partition of a frozen curve campaign
 * ``list``   -- enumerate registered methods + their runtime profile
 * ``doctor`` -- environment / VSC sanity check
 
@@ -98,6 +100,83 @@ app = typer.Typer(
 )
 console = Console()
 logger = logging.getLogger("tabpfncredit")
+
+
+@app.command("context-plan")
+def cmd_context_plan(
+    task: Optional[str] = typer.Option(None, help="Limit planning to pd or lgd."),
+    out_dir: Optional[Path] = typer.Option(None, help="Directory for the per-dataset row plans."),
+) -> None:
+    """Prepare the labelled-context Experiment 2 samples without fitting any models."""
+    from src.data.context_plan import write_context_plans
+    destination = out_dir or _results_root() / "experiment2" / "manifests" / "context"
+    for path in write_context_plans(destination, task):
+        console.print(path)
+
+
+@app.command("prevalence-plan")
+def cmd_prevalence_plan(
+    out_dir: Optional[Path] = typer.Option(None, help="Directory for the Experiment 3 row plans."),
+) -> None:
+    """Prepare nested default-prevalence panels in fixed outer folds."""
+    from src.data.prevalence_plan import write_prevalence_plans
+    destination = out_dir or _results_root() / "experiment3" / "manifests" / "prevalence"
+    for path in write_prevalence_plans(destination):
+        console.print(path)
+
+
+@app.command("curve-point")
+def cmd_curve_point(
+    plan: Path = typer.Argument(..., exists=True, dir_okay=False, help="Saved context or prevalence row plan."),
+    method: str = typer.Argument(..., help="TALENT method identifier."),
+    fold: int = typer.Option(..., min=1),
+    draw: int = typer.Option(1, min=1),
+    context: Optional[int] = typer.Option(None, min=1, help="Experiment 2 training rows."),
+    prevalence_bps: Optional[int] = typer.Option(None, min=1, help="Experiment 3 basis points (25 = 0.25%)."),
+) -> None:
+    """Fit one revised learning-curve point without a validation set."""
+    from src.methods.curve_runner import run_curve_point
+    from src.utils.paths import results_root
+
+    console.print(run_curve_point(plan, method, fold, draw=draw, context=context,
+                                  prevalence_bps=prevalence_bps, output_root=results_root()))
+
+
+@app.command("curve-worker")
+def cmd_curve_worker(
+    manifest: Path = typer.Argument(..., exists=True, dir_okay=False),
+    device: str = typer.Option(..., help="cpu or gpu"),
+    index: int = typer.Option(0, min=0),
+    workers: int = typer.Option(1, min=1),
+) -> None:
+    """Run or resume one share of a frozen Experiment 2 or 3 campaign."""
+    from src.utils.curve_campaign import run_worker
+
+    console.print(f"{run_worker(manifest, _results_root(), device, index, workers):,} fits verified.")
+
+
+def _run_curve_campaign(name, task, dataset, method, submit, after):
+    from src.utils.curve_campaign import plan_campaign, run_worker, write_campaign
+
+    root = _results_root()
+    plan = plan_campaign(name, root, task=task, dataset=dataset, method=method)
+    fits = sum(e["folds"] * sum(e["draws"]) for e in plan["entries"])
+    undecided = sum(p["fits"] for p in plan["pending"])
+    console.print(f"{name}: {fits + undecided:,} planned fits, including {undecided:,} awaiting model selection.")
+    if plan["pending"] and submit is False:
+        return
+    manifest = write_campaign(plan, root)
+    console.print(f"Frozen campaign: {manifest}")
+    if submit is False:
+        return
+    if submit or _on_vsc():
+        command = [sys.executable, str(_PROJECT_ROOT / "scripts" / "submit_curves.py"), str(manifest), str(root)]
+        if after:
+            command.extend(["--after", after])
+        subprocess.run(command, check=True)
+    else:
+        for device in sorted({e["device"] for e in plan["entries"]}):
+            run_worker(manifest, root, device, 0, 1)
 
 
 # ============================================================================
@@ -270,8 +349,8 @@ def _sweep_points(experiment: str, config: dict, cell: dict, *, archived: bool =
         points = [{"name": build_method_name(method, {"HPO": True}),
                    "tune": method in HPO_METHODS, "row_limit": base_row, "sampling": base_sampling}]
         if exp == "experiment1" and os.environ.get("TABPFN_REVISION") == "1":
-            resources = (config.get("execution", {}).get(task, {})
-                         .get(method, {}).get(cell["dataset"], {}))
+            method_resources = config.get("execution", {}).get(task, {}).get(method, {})
+            resources = {**method_resources.get("default", {}), **method_resources.get(cell["dataset"], {})}
             if "minutes" in resources:
                 minutes = resources["minutes"]
                 if type(minutes) is not int or not 1 <= minutes <= 4320:
@@ -334,7 +413,7 @@ def _run_one_point(
     if revision:
         from src.utils.revision_results import verify_revision_inputs
         if experiment.lower() not in ("experiment0", "experiment1"):
-            raise ValueError("The revision uses archived Experiment 2 and 3 results")
+            raise ValueError("Train-only curves use curve-worker; the packed runner reads historical plans.")
         verify_revision_inputs(results_root, experiment, task, dataset, config)
     # Experiments 2 & 3 PACK all of a cell's sweep points into one
     # <method>.json (metrics only), instead of one file per point — otherwise
@@ -601,8 +680,9 @@ def cmd_experiment(
     if verbose:
         logging.basicConfig(level=logging.DEBUG)
 
-    if os.environ.get("TABPFN_REVISION") == "1" and name in ("Experiment2", "Experiment3"):
-        raise typer.BadParameter("The revision uses archived Experiment 2 and 3 results")
+    if name in ("Experiment2", "Experiment3"):
+        _run_curve_campaign(name, task, dataset, method, submit, after)
+        return
     config = load_config(name)
     cells = _build_task_list(
         config, task_filter=task, dataset_filter=dataset, method_filter=method,
@@ -713,11 +793,15 @@ def cmd_resubmit(
         ["Experiment0", "Experiment1", "Experiment2", "Experiment3"]
         if all_experiments else list(names or [])
     )
-    if os.environ.get("TABPFN_REVISION") == "1" and any(t in ("Experiment2", "Experiment3") for t in targets):
-        raise typer.BadParameter("Select Experiment0 or Experiment1 explicitly for revision resubmission")
     if not targets:
         console.print("[red]Pass experiment name(s) or --all.[/red]")
         raise typer.Exit(code=1)
+
+    for curve in (target for target in targets if target in ("Experiment2", "Experiment3")):
+        _run_curve_campaign(curve, None, None, None, submit if submit is not None else _on_vsc(), None)
+    targets = [target for target in targets if target not in ("Experiment2", "Experiment3")]
+    if not targets:
+        return
 
     do_submit = submit if submit is not None else (_on_vsc() and _have_sbatch())
     # Share the historical 450-slot resubmit budget across experiments and partitions.
@@ -803,10 +887,11 @@ def cmd_summarize(
     CSVs. Partial summaries are just missing the not-yet-finished rows --
     nothing breaks downstream (notebooks show fewer points).
     """
+    from src.utils.paths import archive_summary_dir
     from src.utils.result_summary import summarize_to_csv
 
     base = Path(results_root) if results_root else _results_root()
-    out_dir = out_dir or (base / "summaries")
+    out_dir = out_dir or archive_summary_dir(base) or (base / "summaries")
     paths = summarize_to_csv(
         base=base,
         experiment=experiment.lower(),
@@ -896,7 +981,9 @@ def cmd_slurm_task(
         logging.basicConfig(level=logging.DEBUG)
 
     configure_quiet_runtime()
-    config = load_config(experiment)
+    # Packed Slurm plans predate the train-only curve worker.
+    config = (load_config(experiment, paper_methods=True) if experiment in ("Experiment2", "Experiment3")
+              else load_config(experiment))
     results_root = _results_root()
 
     if verify_only:

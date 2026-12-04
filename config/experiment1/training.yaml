@@ -17,10 +17,9 @@ execution:
       0006.hackerearth: {minutes: 480, min_gpu_host_cpus: 16}
       0012.home_credit: {minutes: 480, min_gpu_host_cpus: 16}
       0014.algorithmwatch: {minutes: 480, min_gpu_host_cpus: 16}
-    tabdpt:
-      0001.gmsc: {minutes: 480}
-      0003.vehicle_loan: {minutes: 720}
-      0006.hackerearth: {minutes: 1440}
+    tabdpt: &long_h100
+      default: {minutes: 4320}
+    tabfm: *long_h100
     limix_v2_1016:
       0003.vehicle_loan: {minutes: 540}
       0006.hackerearth: {minutes: 2880, inference_batch_size: 4096}
@@ -31,3 +30,6 @@ execution:
       0006.hackerearth: {minutes: 480, inference_batch_size: 1}
     kumo_tabular:
       0009.bank_status: {minutes: 45}
+  lgd:
+    tabdpt: *long_h100
+    tabfm: *long_h100

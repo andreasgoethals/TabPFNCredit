@@ -38,6 +38,15 @@ def _curve_config(experiment, file_fingerprints):
     return load_config(experiment)
 
 
+@lru_cache(maxsize=1)
+def _campaign_models(image_sha):
+    if not image_sha:
+        return {}
+    path = Path(__file__).resolve().parents[2] / "config/vsc/curve-runtime.json"
+    release = json.loads(path.read_text())
+    return release["models"] if image_sha == release["sha256"] else {}
+
+
 def _select_rows(plan, meta, fold, draw, context, prevalence_bps):
     if not 1 <= fold <= meta["folds"]:
         raise ValueError("Choose an outer fold in the saved plan.")
@@ -191,6 +200,9 @@ def run_curve_point(plan_path, method, fold, *, draw=1, context=None, prevalence
                  "hardware": hardware, "torch": str(torch.__version__),
                  "runtime_image": os.environ.get("TABPFN_CURVE_IMAGE_SHA256")}
         record.update(hardware=hardware, runtime_image=model["runtime_image"])
+        release = _campaign_models(model["runtime_image"]).get(method)
+        if release:
+            record["campaign_model_release"] = release
         record["model_signature"] = hashlib.sha256(json.dumps(model, sort_keys=True).encode()).hexdigest()
         record["identity"] = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
         if target.exists():
