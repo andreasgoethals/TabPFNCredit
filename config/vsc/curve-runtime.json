@@ -4,6 +4,16 @@
   "talent_commit": "ed63e85bab5775ab83bc105aa55cc81a15416cd3",
   "parent_profile": "tfm-runtime.json",
   "models": {
+    "tabpfn_v3_5": {
+      "version": "TabPFN-3.5",
+      "backend": "tabpfn==9.1.0",
+      "repository": "Prior-Labs/tabpfn_3_5",
+      "revision": "06bf2ba35c80a92a3b9abb436b99cf49e7a0365e",
+      "cache_directory": "checkpoints/tabpfn",
+      "weights": {
+        "tabpfn-v3.5-20260909.safetensors": "ece4d67eadfea42eb0e610df5189bea60cb7f31073d81e9c7a019b76eacf0be3"
+      }
+    },
     "causilo": {
       "version": "Causilo 1.5",
       "backend": "causilo==1.5.0",

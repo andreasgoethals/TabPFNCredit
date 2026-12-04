@@ -8,19 +8,21 @@ gpu_root=$(realpath -m "$2")
 output=$(realpath -e "$3")
 image=$(realpath -e "$4")
 hf=$(realpath -e "$5")
+profile=${6:-${SLURM_SUBMIT_DIR:-$(cd "$(dirname "$0")/.." && pwd)}/config/vsc/curve-runtime.json}
 [[ $source_root == "$(realpath -e "${VSC_PROJECT_LUSTRE1:?}")"/* ]]
 [[ $gpu_root == "$(realpath -e "${VSC_PROJECT_GPFS1:?}")"/* && $gpu_root != "$source_root" ]]
 [[ $output == "$source_root"/* && $image == "$source_root"/runtimes/*.sif && $hf == "$source_root"/checkpoints/* ]]
 mkdir -p "$gpu_root"
 files=$(mktemp "${TMPDIR:-/tmp}/tabpfncredit-stage.XXXXXXXX")
 trap 'rm -f -- "$files"' EXIT
-python3 - "$source_root" "$output" "$image" "$hf" > "$files" <<'PY'
+python3 - "$source_root" "$output" "$image" "$hf" "$profile" > "$files" <<'PY'
 import hashlib
 import json
 import sys
 from pathlib import Path
 
-root, out, image, hf = map(Path, sys.argv[1:])
+root, out, image, hf, profile = map(Path, sys.argv[1:])
+releases = json.loads(profile.read_bytes())["models"]
 selected = {image}
 models = set()
 for experiment in ("experiment2", "experiment3"):
@@ -40,10 +42,12 @@ for experiment in ("experiment2", "experiment3"):
             folder = root / "data/processed" / item["task"] / item["dataset"]
             selected.update(p for p in (folder / n for n in ("N.npy", "C.npy", "y.npy", "info.json")) if p.exists())
         selected.add(path)
-if models != {"causilo", "kumo_tabular"}:
-    raise ValueError(f"Check the offline checkpoint selection for {sorted(models)}")
-for name in ("models--nums-ai--causilo-1.5", "models--nvidia--Kumo-Tabular"):
-    directory = hf / "hub" / name
+for method in sorted(models):
+    release = releases[method]
+    if "cache_directory" in release:
+        selected.update(root / release["cache_directory"] / name for name in release["weights"])
+        continue
+    directory = hf / "hub" / ("models--" + release["repository"].replace("/", "--"))
     if not (directory / "snapshots").is_dir():
         raise FileNotFoundError(directory)
     selected.update(p for p in directory.rglob("*") if p.is_file())

@@ -86,9 +86,13 @@ def submit(manifest, root, *, after=None, check=False):
         if device == "gpu" and image_sha == profile["sha256"]:
             for method in {e["method"] for e in plan["entries"] if e["device"] == "gpu"}:
                 release = profile["models"][method]
-                directory = native / cache / "hub" / ("models--" + release["repository"].replace("/", "--"))
+                if "cache_directory" in release:
+                    directory = native / release["cache_directory"]
+                else:
+                    repository = "models--" + release["repository"].replace("/", "--")
+                    directory = native / cache / "hub" / repository / "snapshots" / release["revision"]
                 for filename, expected in release["weights"].items():
-                    if file_hash(directory / "snapshots" / release["revision"] / filename) != expected:
+                    if file_hash(directory / filename) != expected:
                         raise ValueError(f"{cluster} has different weights for {method}: {filename}")
         elif device == "gpu" and not (native / cache / "hub").is_dir():
             raise ValueError("Missing staged offline checkpoint cache.")
