@@ -1,0 +1,3 @@
+# Original packed sweeps, retained for archive audits and replay.
+pd: [LogReg, xgboost, catboost, tabpfn_v3, tabicl_v2]
+lgd: [LinearRegression, xgboost, catboost, tabpfn_v3, tabicl_v2]

@@ -1,7 +1,7 @@
 max_epochs: 50
 batch_size: 255
-n_trials: 1                       # Trials per fold for tunable methods
-early_stopping: true
+n_trials: 1                       # Fixed model settings in the train-only curves.
+early_stopping: false
 early_stopping_patience: 10
 
 # Fit once per fold. The split seed is recorded in data.yaml.
@@ -12,3 +12,4 @@ seed_num: 1
 minority_proportion_max: 0.15
 minority_proportion_min: 0.0025
 minority_proportion_step: 0.0005
+expected_datasets: 6

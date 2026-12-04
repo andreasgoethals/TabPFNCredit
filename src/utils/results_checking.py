@@ -203,10 +203,7 @@ class Audit:
 
     # -- convenience summaries -------------------------------------------
     def summary(self) -> pd.DataFrame:
-        n_complete = sum(
-            1 for _ in self.present
-            if _ not in {c for c, _n in self.incomplete}
-        )
+        n_complete = len(self.present - {key for key, _ in self.incomplete})
         rows = [
             ("expected (from config)", len(self.expected)),
             ("present on disk", len(self.present)),
@@ -266,10 +263,69 @@ def _combo_frame(combos: Sequence[Combo]) -> pd.DataFrame:
     return df
 
 
+def _curve_audit(experiment, base, protocol):
+    from src.utils.config_reader import load_config
+    from src.utils.curve_results import curve_observations, curve_plans
+
+    config = load_config(experiment.capitalize())
+    audit = Audit(experiment, base, config["split"]["cv_splits"])
+    context = protocol == "fixed_context"
+    records = []
+    for task in (("pd", "lgd") if context else ("pd",)):
+        metric = "AUC" if task == "pd" else "R2"
+        plans = curve_plans(protocol, task, root=base)
+
+        def combo(dataset, method, setting):
+            point = f"row{int(setting)}" if context else "min" + f"{setting:.4f}".replace(".", "p")
+            return task, dataset, method + "__" + point
+
+        for ds, plan in plans.items():
+            audit.expected.update(combo(ds, method, value) for method in config["methods"][task]
+                                  for value in plan["settings"])
+        points, bad_files = curve_observations(protocol, task, root=base)
+        audit.malformed.extend((task, p.parent.parent.name, p.parent.name + "__" + p.stem) for p in bad_files)
+        inconsistent = points.groupby("method").model_signature.nunique()
+        for (ds, method, setting), group in points.groupby(["dataset", "method", "setting"]):
+            key = combo(ds, method, setting)
+            audit.present.add(key)
+            plan = plans.get(ds)
+            idx = np.flatnonzero(plan["settings"] == setting) if plan is not None else []
+            if (len(idx) != 1 or inconsistent[method] != 1 or
+                    not group.manifest.eq(plan["fingerprint"]).all() or
+                    not group.folds.eq(plan["folds"]).all() or
+                    not group.draws.eq(plan["repeats"][idx[0]]).all() or
+                    group.duplicated(["fold", "draw"]).any()):
+                audit.malformed.append(key)
+                audit.incomplete.append((key, 0))
+                continue
+            observed = group.groupby("fold").score
+            finished = observed.count().eq(plan["repeats"][idx[0]])
+            n = int(finished.sum())
+            complete = n == plan["folds"]
+            if not complete:
+                audit.incomplete.append((key, n))
+            score = observed.mean().mean() if complete else np.nan
+            issues = metric_anomalies(task, {metric: score}) if complete else []
+            if issues:
+                audit.anomalies.append((key, issues))
+            records.append(dict(task=task, dataset=ds, name=key[2], base_method=method,
+                                n_folds=n, complete=complete, sweep_axis="row" if context else "min",
+                                sweep_value=setting, **{metric: score}))
+    audit.table = pd.DataFrame(records)
+    audit.missing = audit.expected - audit.present
+    audit.unexpected = audit.present - audit.expected
+    return audit
+
+
 def audit_experiment(experiment: str, results_root: Optional[Path | str] = None) -> Audit:
     """Audit one experiment end-to-end. See :class:`Audit`."""
     base = Path(results_root) if results_root else _default_results_root()
     exp = experiment.lower()
+    if exp in ("experiment2", "experiment3"):
+        from src.utils.curve_results import selected_curve_protocol
+        protocol = selected_curve_protocol(base, exp)
+        if protocol:
+            return _curve_audit(experiment, base, protocol)
 
     try:
         expected, cv = _expected_for_tree(experiment, base)

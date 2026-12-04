@@ -10,5 +10,5 @@ experiment1:
     mitra_v2: new
     tabldm: new
     tabpfn_v3_5: new
-experiment2: {source: archive, methods: {}}
-experiment3: {source: archive, methods: {}}
+experiment2: {source: new, protocol: fixed_context}
+experiment3: {source: new, protocol: fixed_prevalence}

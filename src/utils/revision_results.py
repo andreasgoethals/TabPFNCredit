@@ -178,7 +178,7 @@ def assemble_selected(baseline: Path, revision: Path, output: Path, policy: Path
         pending = []
         for exp in experiments:
             rule = rules[exp]
-            if not isinstance(rule, dict) or set(rule) - {"source", "methods"}:
+            if not isinstance(rule, dict) or set(rule) - {"source", "methods", "protocol"}:
                 raise ValueError(f"Invalid source rule for {exp}")
             default = rule.get("source")
             overrides = rule.get("methods", {})
@@ -188,6 +188,21 @@ def assemble_selected(baseline: Path, revision: Path, output: Path, policy: Path
                 raise ValueError(f"Use archive or new for {exp} and its methods")
             if exp == "experiment0" and any(value != default for value in overrides.values()):
                 raise ValueError("The revision preflight and paper pilot use different split settings")
+            protocol = rule.get("protocol")
+            if protocol is not None:
+                protocols = {"experiment2": ("fixed_context", "context"),
+                             "experiment3": ("fixed_prevalence", "prevalence")}
+                if exp not in protocols or protocol != protocols[exp][0] or default != "new" or overrides:
+                    raise ValueError(f"Invalid curve source for {exp}")
+                # Row plans and per-fit receipts form one scientific protocol. A pending
+                # setting cannot be filled with a measurement from the published sweep.
+                plans = revision / exp / "manifests" / protocols[exp][1]
+                points = experiment_results_dir(revision, exp) / protocol
+                for source, dest in ((plans, staging / exp / "manifests" / plans.name),
+                                     (points, staging / exp / "results" / protocol)):
+                    if source.is_dir():
+                        shutil.copytree(source, dest, ignore=shutil.ignore_patterns("*.partial"))
+                continue
             groups = {}
             for label, base in sources.items():
                 by_method = {}

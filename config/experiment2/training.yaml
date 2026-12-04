@@ -1,14 +1,14 @@
 max_epochs: 50
 batch_size: 255
-n_trials: 1                       # Trials per fold for tunable methods
-early_stopping: true
+n_trials: 1                       # Fixed model settings in the train-only curves.
+early_stopping: false
 early_stopping_patience: 10
 
 # Fit once per fold. The split seed is recorded in data.yaml.
 seed_num: 1
 
-# The row budget applies to the whole dataset before splitting. Each task includes
-# datasets with at least row_max rows. Completed sweep points share a packed result file.
+# row_max preserves the paper dataset roster. row_min and row_step describe the
+# archived total-row sweeps. The active training grid is in context.yaml.
 learning_curve:
   pd:
     row_max: 30000

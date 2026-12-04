@@ -306,10 +306,17 @@ def figure_root(project_root: Optional[Path] = None) -> Path:
     return (project_root or PROJECT_ROOT) / "output"
 
 
+def archive_summary_dir(results: Path) -> Optional[Path]:
+    """Keep regenerated archive tables separate from the submitted summaries."""
+    source = results.resolve()
+    if source.name == "results" and source.parent.name == "archive":
+        return source.parent / "derived" / "summaries"
+    return None
+
+
 def summary_dir(experiment: str) -> Path:
-    path = figure_root() / experiment.lower() / "results" / "summaries"
-    source = analysis_results_root()
-    return path / "archive" if source.parent.name == "archive" else path
+    return (archive_summary_dir(analysis_results_root())
+            or figure_root() / experiment.lower() / "results" / "summaries")
 
 
 def logs_root() -> Path:

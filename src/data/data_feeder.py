@@ -636,7 +636,7 @@ class DataFeeder:
             return X_imputed
 
         X_train_imputed = impute_with_train_stats(X_train, col_means)
-        X_val_imputed = impute_with_train_stats(X_val, col_means)
+        X_val_imputed = impute_with_train_stats(X_val, col_means) if X_val is not None else None
         X_test_imputed = impute_with_train_stats(X_test, col_means)
 
         # Determine number of components
@@ -652,7 +652,7 @@ class DataFeeder:
         X_train_pca = pca.fit_transform(X_train_imputed)
 
         # Transform val and test using the fitted PCA
-        X_val_pca = pca.transform(X_val_imputed)
+        X_val_pca = pca.transform(X_val_imputed) if X_val_imputed is not None else None
         X_test_pca = pca.transform(X_test_imputed)
 
         # Winsorize PCA components using TRAINING percentiles
@@ -669,7 +669,8 @@ class DataFeeder:
             X_train_pca[:, col_idx] = np.clip(X_train_pca[:, col_idx], lower_bound, upper_bound)
 
             # Apply same bounds to val and test
-            X_val_pca[:, col_idx] = np.clip(X_val_pca[:, col_idx], lower_bound, upper_bound)
+            if X_val_pca is not None:
+                X_val_pca[:, col_idx] = np.clip(X_val_pca[:, col_idx], lower_bound, upper_bound)
             X_test_pca[:, col_idx] = np.clip(X_test_pca[:, col_idx], lower_bound, upper_bound)
 
         if n_winsorized > 0:

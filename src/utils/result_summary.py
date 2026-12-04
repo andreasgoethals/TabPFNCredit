@@ -198,14 +198,28 @@ def _rows_from_method_file(path: Path, base: Path) -> Iterable[Dict[str, Any]]:
 def collect_fold_results(base: Path, experiment: str):
     """Scan disk and return a polars (or pandas) DataFrame, one row per fold."""
     rows: List[Dict[str, Any]] = []
-    manifest = base / "revision_sources.json"
-    origins = json.loads(manifest.read_bytes()).get("cells", {}) if manifest.is_file() else {}
-    default = "archive" if base.parent.name == "archive" else ("new" if base.name == "output" else None)
-    for path in _iter_method_files(base, experiment):
-        origin = origins.get(path.relative_to(base).as_posix(), default)
-        for row in _rows_from_method_file(path, base):
-            row["result_source"] = origin
-            rows.append(row)
+    protocol = None
+    if experiment.lower() in ("experiment2", "experiment3"):
+        from src.utils.curve_results import curve_fold_scores, selected_curve_protocol
+        protocol = selected_curve_protocol(base, experiment)
+    if protocol:
+        axis = "context_rows" if protocol == "fixed_context" else "default_prevalence"
+        for task in (("pd", "lgd") if protocol == "fixed_context" else ("pd",)):
+            for entry in curve_fold_scores(protocol, task, root=base).itertuples(index=False):
+                metric = "metric.AUC" if task == "pd" else "metric.R2"
+                rows.append(dict(task=task, dataset=entry.dataset, method=entry.method,
+                                 method_full=f"{entry.method}__{axis}{entry.setting:g}", fold_id=entry.fold,
+                                 draws=entry.draws, used_hpo=False, sweep_axis=axis,
+                                 sweep_value=entry.setting, result_source="new", **{metric: entry.score}))
+    else:
+        manifest = base / "revision_sources.json"
+        origins = json.loads(manifest.read_bytes()).get("cells", {}) if manifest.is_file() else {}
+        default = "archive" if base.parent.name == "archive" else ("new" if base.name == "output" else None)
+        for path in _iter_method_files(base, experiment):
+            origin = origins.get(path.relative_to(base).as_posix(), default)
+            for row in _rows_from_method_file(path, base):
+                row["result_source"] = origin
+                rows.append(row)
     # A sweep point normally lives in exactly one packed shard, but replicated
     # runs (TABPFN_REPLICATE_PARTITIONS) or overlapping resubmissions can write
     # it to more than one shard file. Dedupe on (task, dataset, method_full,
@@ -306,8 +320,15 @@ def summarize_to_csv(
 
     Returns the paths of the two written CSVs.
     """
-    from src.utils.paths import writable_results
-    writable_results(out_dir)
+    from src.utils.paths import archive_summary_dir, writable_results
+    archived = archive_summary_dir(base)
+    destination = out_dir.resolve()
+    if archived is not None and destination.is_relative_to(base.resolve().parent):
+        supported = ("experiment0", "experiment1", "experiment2", "experiment3")
+        if destination != archived or experiment not in supported:
+            raise ValueError(f"Only derived summaries may be written within the archive: {out_dir}")
+    else:
+        writable_results(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     per_fold_path = out_dir / f"{experiment}_per_fold.csv"
     per_method_path = out_dir / f"{experiment}_per_method.csv"

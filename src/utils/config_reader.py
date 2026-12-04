@@ -367,6 +367,27 @@ def load_config(experiment_name: str, *, paper_methods: bool = False,
             f"Missing required YAML config file in {config_dir}.\nError: {exc}"
         ) from exc
 
+    if experiment_name in ("Experiment2", "Experiment3"):
+        curve_folder = get_config_dir("Experiment2")
+        if paper_methods:
+            historical = _read_yaml(curve_folder / "paper_methods.yaml")
+            method_config = {"methods": {task: dict.fromkeys(names, True) for task, names in historical.items()}}
+            data_config["split"]["val_size"] = 0.2
+            experiment_config["early_stopping"] = True
+        else:
+            if experiment_name == "Experiment3":
+                if method_config.get("inherit_pd_from") != "Experiment2":
+                    raise ValueError("Experiment 3 requires the Experiment 2 PD methods.")
+                method_config = _read_yaml(_experiment_file(curve_folder, "methods"))
+            for track, names in method_config["foundation_models"].items():
+                from src.methods.method_names import FOUNDATION, method_class
+                if (not isinstance(names, list) or len(names) != len(set(names))
+                        or any(method_class(name) != FOUNDATION for name in names)):
+                    raise ValueError(f"Invalid foundation-model selection for {track}")
+                method_config["methods"][track].update(dict.fromkeys(names, True))
+        if experiment_name == "Experiment3":
+            method_config["methods"]["lgd"] = {}
+
     config = _base_config(data_config, method_config, experiment_config)
     if experiment_name == "Experiment1" and not paper_methods and "execution" in experiment_config:
         config["execution"] = experiment_config["execution"]

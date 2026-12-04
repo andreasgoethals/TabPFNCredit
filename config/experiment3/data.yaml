@@ -3,7 +3,7 @@
 
 split:
   test_size: 0.2      # Only used if cv_splits == 1
-  val_size: 0.2       # Fraction of train data used for validation
+  val_size: 0         # All development rows are eligible for training.
   cv_splits: 5        # Number of cross-validation folds (1 = no CV)
   seed: 42            # Random seed for reproducibility
   row_limit: null     # Full dataset before the minority sweep filters it.

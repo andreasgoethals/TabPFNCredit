@@ -1,0 +1,15 @@
+# Sampling plan for the labelled-context experiment.
+# Each doubling of the training size contains ten equal steps.
+first_context: 50
+steps_per_doubling: 10
+draws_through: {200: 10, 800: 5, 3200: 2}  # One draw above 3,200.
+
+pd:
+  test_rows: 6000
+  max_context: 24000
+  expected_datasets: 9
+
+lgd:
+  test_rows: 927
+  max_context: 3600
+  expected_datasets: 4
