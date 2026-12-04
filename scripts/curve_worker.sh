@@ -7,10 +7,11 @@ image_sha=${11:-${TABPFN_CURVE_IMAGE_SHA256:?}}
 cd "$repo"
 [[ "$(git rev-parse HEAD)" == "$revision" && -z "$(git status --porcelain --untracked-files=normal)" ]]
 gpu=()
+[[ ${SLURM_CLUSTER_NAME:?} == mindwell ]]
+native=${VSC_SCRATCH_GPFS1:?}; project_fs=${VSC_PROJECT_GPFS1:?}
 case "$device" in
-    gpu) [[ ${SLURM_CLUSTER_NAME:?} == mindwell && ${SLURM_JOB_PARTITION:?} == gpu_b200 ]]
-         native=${VSC_SCRATCH_GPFS1:?}; project_fs=${VSC_PROJECT_GPFS1:?}; gpu=(--nv) ;;
-    cpu) [[ ${SLURM_CLUSTER_NAME:?} == wice ]]; native=${VSC_SCRATCH_LUSTRE1:?}; project_fs=${VSC_PROJECT_LUSTRE1:?} ;;
+    gpu) [[ ${SLURM_JOB_PARTITION:?} == gpu_b200 ]]; gpu=(--nv) ;;
+    cpu) [[ ${SLURM_JOB_PARTITION:?} == batch_graniterapids ]] ;;
     *) exit 2 ;;
 esac
 [[ "$(realpath "${VSC_SCRATCH:?}")" == "$(realpath "$native")" ]]

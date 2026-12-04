@@ -1,7 +1,7 @@
 #!/bin/bash -l
 set -euo pipefail
 
-# Copy the frozen GPU working set from wICE PROJECT to Mindwell PROJECT in a transfer allocation.
+# Stage the frozen CPU and GPU campaigns on Mindwell's native filesystem.
 umask 077
 source_root=$(realpath -e "$1")
 gpu_root=$(realpath -m "$2")
@@ -35,9 +35,8 @@ for experiment in ("experiment2", "experiment3"):
             raise ValueError(f"Invalid campaign fingerprint at {path}")
         plan = json.loads(data)
         for item in plan["entries"]:
-            if item["device"] != "gpu":
-                continue
-            models.add(item["method"])
+            if item["device"] == "gpu":
+                models.add(item["method"])
             selected.add(out / item["plan"])
             folder = root / "data/processed" / item["task"] / item["dataset"]
             selected.update(p for p in (folder / n for n in ("N.npy", "C.npy", "y.npy", "info.json")) if p.exists())

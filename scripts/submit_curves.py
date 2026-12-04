@@ -39,11 +39,18 @@ def submit(manifest, root, *, after=None, check=False):
         raise ValueError("Select the curve methods before submission.")
     folder = repo / "output" / plan["experiment"].lower() / "logs"
     folder.mkdir(exist_ok=True, parents=True)
-    devices = {item["device"] for item in plan["entries"]}
-    if after and len(devices) != 1:
-        raise ValueError("A Slurm dependency requires a campaign on a single cluster.")
+    native_setting = os.environ.get("TABPFN_CURVE_MINDWELL_PROJECT") or os.environ["TABPFN_CURVE_GPU_PROJECT"]
+    native = Path(native_setting).resolve(strict=True)
+    if not native.is_relative_to(Path(os.environ["VSC_PROJECT_GPFS1"]).resolve(strict=True)):
+        raise ValueError("Mindwell needs a staged project on GPFS.")
+    native_root = native / root.relative_to(project)
+    native_manifest = native / manifest.relative_to(project)
+    native_image = native / image.relative_to(project)
+    if file_hash(native_image) != image_sha or native_manifest.read_bytes() != content:
+        raise ValueError("Staged campaign or runtime differs on Mindwell.")
+    cluster = "mindwell"
     prepared = []
-    for device, cluster, partition in (("cpu", "wice", "batch"), ("gpu", "mindwell", "gpu_b200")):
+    for device, partition in (("cpu", "batch_graniterapids"), ("gpu", "gpu_b200")):
         count = sum(e["folds"] * sum(e["draws"]) for e in plan["entries"] if e["device"] == device)
         if not count:
             continue
@@ -52,15 +59,6 @@ def submit(manifest, root, *, after=None, check=False):
         if workers < 1:
             raise ValueError("TABPFN_CURVE_WORKERS must be positive.")
         name = f"tabpfncredit_{plan['experiment'].lower()}_{device}"
-        hardware_root = "VSC_PROJECT_GPFS1" if device == "gpu" else "VSC_PROJECT_LUSTRE1"
-        native = Path(os.environ["TABPFN_CURVE_GPU_PROJECT"]).resolve(strict=True) if device == "gpu" else project
-        if not native.is_relative_to(Path(os.environ[hardware_root]).resolve(strict=True)):
-            raise ValueError(f"{cluster} needs a staged project on its native filesystem.")
-        native_root = native / root.relative_to(project)
-        native_manifest = native / manifest.relative_to(project)
-        native_image = native / image.relative_to(project)
-        if file_hash(native_image) != image_sha or native_manifest.read_bytes() != content:
-            raise ValueError(f"Staged campaign or runtime differs on {cluster}.")
         for item in plan["entries"]:
             if item["device"] == device and file_hash(native_root / item["plan"]) != item["fingerprint"]:
                 raise ValueError(f"Staged row plan differs on {cluster}: {item['plan']}")
@@ -98,12 +96,12 @@ def submit(manifest, root, *, after=None, check=False):
             raise ValueError("Missing staged offline checkpoint cache.")
         args = [str(repo / "scripts" / "curve_worker.sh"), str(repo), revision, str(native), str(native_image),
                 str(native_root), str(native_manifest), device, str(workers), str(done), str(native / cache), image_sha]
-        prepared.append((cluster, device, workers, tag, done, command, args))
+        prepared.append((partition, device, workers, tag, done, command, args))
 
     # Serialize repeated launches and recover jobs accepted before a submission receipt could be written.
     with (folder / f"{manifest.stem}.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        for cluster, device, workers, tag, done, command, args in prepared:
+        for partition, device, workers, tag, done, command, args in prepared:
             queue = subprocess.check_output(["squeue", "-M", cluster, "--me", "-r", "-h", "-o", "%K|%k"], text=True)
             active = {int(slot) for line in queue.splitlines() if "|" in line
                       for slot, comment in [line.split("|", 1)] if comment == tag and slot.isdecimal()}
@@ -125,7 +123,8 @@ def submit(manifest, root, *, after=None, check=False):
             if not re.fullmatch(r"\d+(?:;[\w-]+)?", job):
                 raise RuntimeError(f"Unexpected Slurm submission response: {job!r}")
             receipt = manifest.parent / f"{manifest.stem}-{job.split(';')[0]}.receipt.json"
-            receipt.write_text(json.dumps(dict(job=job, checkout=revision, device=device, workers=workers,
+            receipt.write_text(json.dumps(dict(job=job, cluster=cluster, partition=partition,
+                                               checkout=revision, device=device, workers=workers,
                                                array=slots, manifest=manifest.name, image_sha256=image_sha)))
             print(f"{job} ({len(missing)} {device} workers)", flush=True)
 
